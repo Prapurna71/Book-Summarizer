@@ -1,0 +1,717 @@
+from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Request, Query
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from sqlalchemy import or_
+from typing import List, Optional
+from datetime import datetime
+from . import models, schemas, auth, deps, file_handler
+from .database import engine
+
+# Create all tables
+models.Base.metadata.create_all(bind=engine)
+
+app = FastAPI(
+    title="Intelligent Book Summarization Platform",
+    description="AI-powered book summarization using NLP for quick insights",
+    version="1.0.0"
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# Helper function to log access
+def log_access(
+    db: Session, 
+    user_id: int, 
+    action: str, 
+    request: Request,
+    resource_type: Optional[str] = None,
+    resource_id: Optional[int] = None,
+    book_id: Optional[int] = None
+):
+    """Log user access to the database"""
+    log = models.AccessLog(
+        user_id=user_id,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        book_id=book_id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent")
+    )
+    db.add(log)
+    db.commit()
+
+
+# ============ AUTHENTICATION ENDPOINTS ============
+
+@app.post("/api/auth/register", response_model=schemas.User, status_code=status.HTTP_201_CREATED)
+def register(user: schemas.UserCreate, request: Request, db: Session = Depends(deps.get_db)):
+    """Register a new user (admin registration requires valid passcode)"""
+    # Check if user already exists
+    db_user = db.query(models.User).filter(
+        or_(models.User.email == user.email, models.User.username == user.username)
+    ).first()
+    
+    if db_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email or username already registered"
+        )
+    
+    # Determine user role
+    user_count = db.query(models.User).count()
+    
+    if user_count == 0:
+        # First user is always admin
+        user_role = "admin"
+    elif user.role == "admin":
+        # Admin registration requires correct passcode
+        if user.admin_passcode != "admin@1234":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid admin passcode"
+            )
+        user_role = "admin"
+    else:
+        user_role = "user"
+    
+    # Create new user
+    hashed_password = auth.get_password_hash(user.password)
+    db_user = models.User(
+        email=user.email,
+        username=user.username,
+        full_name=user.full_name,
+        age=user.age,
+        city=user.city,
+        phone=user.phone,
+        occupation=user.occupation,
+        password_hash=hashed_password,
+        role=user_role
+    )
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    
+    # Log registration
+    log_access(db, db_user.id, "register", request, "user", db_user.id)
+    
+    return db_user
+
+
+@app.post("/api/auth/login", response_model=schemas.Token)
+def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    request: Request = None,
+    db: Session = Depends(deps.get_db)
+):
+    """Login and get access token"""
+    user = db.query(models.User).filter(models.User.username == form_data.username).first()
+    
+    if not user or not auth.verify_password(form_data.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive"
+        )
+    
+    # Create access token
+    access_token = auth.create_access_token(
+        data={"sub": user.username, "role": user.role}
+    )
+    
+    # Log login
+    log_access(db, user.id, "login", request, "user", user.id)
+    
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.get("/api/auth/me", response_model=schemas.User)
+def get_current_user_info(
+    current_user: models.User = Depends(deps.get_current_user)
+):
+    """Get current user information"""
+    return current_user
+
+
+# ============ BOOK CRUD ENDPOINTS ============
+
+@app.post("/api/books/upload", response_model=schemas.FileUploadResponse, status_code=status.HTTP_201_CREATED)
+async def upload_book_file(
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Query(...),
+    author: Optional[str] = Query(None),
+    chapter: Optional[str] = Query(None),
+    tags: Optional[str] = Query(None),
+    summary_length: str = Query("medium", regex="^(short|medium|detailed)$"),
+    summary_format: str = Query("paragraphs", regex="^(paragraphs|bullets)$"),
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Upload a book file (txt or pdf)"""
+    # Process file
+    text_content, file_type, file_size = await file_handler.process_uploaded_file(file)
+    sanitized_filename = file_handler.sanitize_filename(file.filename)
+    word_count = file_handler.count_words(text_content)
+    
+    # Create book record
+    db_book = models.Book(
+        title=title,
+        author=author,
+        chapter=chapter,
+        file_name=sanitized_filename,
+        file_type=file_type,
+        file_size=file_size,
+        uploaded_by=current_user.id,
+        processing_status="pending",
+        summary_length=summary_length,
+        summary_format=summary_format
+    )
+    db.add(db_book)
+    db.commit()
+    db.refresh(db_book)
+    
+    # Create book content record
+    db_content = models.BookContent(
+        book_id=db_book.id,
+        raw_text=text_content,
+        source_type="upload",
+        word_count=word_count
+    )
+    db.add(db_content)
+    
+    # Handle tags
+    if tags:
+        tag_names = [t.strip() for t in tags.split(',') if t.strip()]
+        for tag_name in tag_names:
+            tag = db.query(models.Tag).filter(models.Tag.name == tag_name).first()
+            if not tag:
+                tag = models.Tag(name=tag_name)
+                db.add(tag)
+                db.commit()
+                db.refresh(tag)
+            db_book.tags.append(tag)
+    
+    db.commit()
+    
+    # Log upload
+    log_access(db, current_user.id, "upload", request, "book", db_book.id, db_book.id)
+    
+    return {
+        "filename": sanitized_filename,
+        "file_type": file_type,
+        "file_size": file_size,
+        "book_id": db_book.id,
+        "message": "Book uploaded successfully"
+    }
+
+
+@app.post("/api/books/", response_model=schemas.Book, status_code=status.HTTP_201_CREATED)
+def create_book(
+    book: schemas.BookCreate,
+    request: Request,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Create a book by pasting content"""
+    word_count = file_handler.count_words(book.content)
+    
+    # Create book record
+    db_book = models.Book(
+        title=book.title,
+        author=book.author,
+        chapter=book.chapter,
+        uploaded_by=current_user.id,
+        processing_status="pending",
+        summary_length=book.summary_length,
+        summary_format=book.summary_format
+    )
+    db.add(db_book)
+    db.commit()
+    db.refresh(db_book)
+    
+    # Create book content
+    db_content = models.BookContent(
+        book_id=db_book.id,
+        raw_text=book.content,
+        source_type="paste",
+        word_count=word_count
+    )
+    db.add(db_content)
+    
+    # Handle tags
+    if book.tags:
+        for tag_name in book.tags:
+            tag = db.query(models.Tag).filter(models.Tag.name == tag_name).first()
+            if not tag:
+                tag = models.Tag(name=tag_name)
+                db.add(tag)
+                db.commit()
+                db.refresh(tag)
+            db_book.tags.append(tag)
+    
+    db.commit()
+    db.refresh(db_book)
+    
+    # Log creation
+    log_access(db, current_user.id, "create", request, "book", db_book.id, db_book.id)
+    
+    return db_book
+
+
+@app.get("/api/books/", response_model=List[schemas.Book])
+def get_books(
+    request: Request,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=100),
+    title: Optional[str] = Query(None),
+    author: Optional[str] = Query(None),
+    tags: Optional[str] = Query(None),
+    from_date: Optional[datetime] = Query(None),
+    to_date: Optional[datetime] = Query(None),
+    processing_status: Optional[str] = Query(None),
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Get all books with search and filter"""
+    query = db.query(models.Book)
+    
+    # Role-based filtering
+    if current_user.role != "admin":
+        query = query.filter(models.Book.uploaded_by == current_user.id)
+    
+    # Apply filters
+    if title:
+        query = query.filter(models.Book.title.contains(title))
+    if author:
+        query = query.filter(models.Book.author.contains(author))
+    if processing_status:
+        query = query.filter(models.Book.processing_status == processing_status)
+    if from_date:
+        query = query.filter(models.Book.upload_date >= from_date)
+    if to_date:
+        query = query.filter(models.Book.upload_date <= to_date)
+    if tags:
+        tag_list = [t.strip() for t in tags.split(',')]
+        query = query.join(models.Book.tags).filter(models.Tag.name.in_(tag_list))
+    
+    books = query.order_by(models.Book.upload_date.desc()).offset(skip).limit(limit).all()
+    
+    # Log view
+    log_access(db, current_user.id, "view_list", request, "book", None)
+    
+    return books
+
+
+@app.get("/api/books/{book_id}", response_model=schemas.BookDetail)
+def get_book(
+    book_id: int,
+    request: Request,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Get a specific book by ID"""
+    book = db.query(models.Book).filter(models.Book.id == book_id).first()
+    
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permissions
+    if current_user.role != "admin" and book.uploaded_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this book")
+    
+    # Get content
+    content = db.query(models.BookContent).filter(models.BookContent.book_id == book_id).first()
+    
+    # Get summary
+    summary = db.query(models.Summary).filter(
+        models.Summary.book_id == book_id
+    ).order_by(models.Summary.created_at.desc()).first()
+    
+    # Prepare response
+    book_dict = {
+        **book.__dict__,
+        "content": content.raw_text if content else None,
+        "summary": summary.summary_text if summary else None,
+        "word_count": content.word_count if content else None,
+        "owner": book.owner
+    }
+    
+    # Log view
+    log_access(db, current_user.id, "view", request, "book", book_id, book_id)
+    
+    return book_dict
+
+
+@app.get("/api/books/{book_id}/content")
+def get_book_content(
+    book_id: int,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Get book content"""
+    book = db.query(models.Book).filter(models.Book.id == book_id).first()
+    
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permissions
+    if current_user.role != "admin" and book.uploaded_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this book")
+    
+    # Get content
+    content = db.query(models.BookContent).filter(models.BookContent.book_id == book_id).first()
+    
+    if not content:
+        raise HTTPException(status_code=404, detail="Book content not found")
+    
+    return {
+        "book_id": book_id,
+        "raw_text": content.raw_text,
+        "word_count": content.word_count,
+        "source_type": content.source_type
+    }
+
+
+@app.put("/api/books/{book_id}", response_model=schemas.Book)
+def update_book(
+    book_id: int,
+    book_update: schemas.BookUpdate,
+    request: Request,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Update a book"""
+    db_book = db.query(models.Book).filter(models.Book.id == book_id).first()
+    
+    if not db_book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permissions
+    if current_user.role != "admin" and db_book.uploaded_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this book")
+    
+    # Update fields
+    update_data = book_update.dict(exclude_unset=True)
+    
+    # Handle tags separately
+    if "tags" in update_data:
+        tag_names = update_data.pop("tags")
+        if tag_names is not None:
+            # Clear existing tags
+            db_book.tags.clear()
+            # Add new tags
+            for tag_name in tag_names:
+                tag = db.query(models.Tag).filter(models.Tag.name == tag_name).first()
+                if not tag:
+                    tag = models.Tag(name=tag_name)
+                    db.add(tag)
+                    db.commit()
+                    db.refresh(tag)
+                db_book.tags.append(tag)
+    
+    # Update other fields
+    for field, value in update_data.items():
+        setattr(db_book, field, value)
+    
+    db.commit()
+    db.refresh(db_book)
+    
+    # Log update
+    log_access(db, current_user.id, "update", request, "book", book_id, book_id)
+    
+    return db_book
+
+
+@app.delete("/api/books/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_book(
+    book_id: int,
+    request: Request,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Delete a book"""
+    db_book = db.query(models.Book).filter(models.Book.id == book_id).first()
+    
+    if not db_book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permissions
+    if current_user.role != "admin" and db_book.uploaded_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this book")
+    
+    # Log deletion before deleting
+    log_access(db, current_user.id, "delete", request, "book", book_id, book_id)
+    
+    # Delete book (cascades to content, chunks, etc.)
+    db.delete(db_book)
+    db.commit()
+    
+    return None
+
+
+# ============ TAG ENDPOINTS ============
+
+@app.get("/api/tags/", response_model=List[schemas.Tag])
+def get_tags(
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.get_current_user)
+):
+    """Get all tags"""
+    tags = db.query(models.Tag).order_by(models.Tag.name).all()
+    return tags
+
+
+@app.post("/api/tags/", response_model=schemas.Tag, status_code=status.HTTP_201_CREATED)
+def create_tag(
+    tag: schemas.TagCreate,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Create a new tag"""
+    # Check if tag already exists
+    existing_tag = db.query(models.Tag).filter(models.Tag.name == tag.name).first()
+    if existing_tag:
+        return existing_tag
+    
+    db_tag = models.Tag(name=tag.name)
+    db.add(db_tag)
+    db.commit()
+    db.refresh(db_tag)
+    return db_tag
+
+
+# ============ USER PROFILE ENDPOINTS ============
+
+@app.put("/api/users/{user_id}/profile", response_model=schemas.User)
+def update_user_profile(
+    user_id: int,
+    profile_data: dict,
+    request: Request,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """Update user profile (users can only update their own profile)"""
+    # Check if user is updating their own profile
+    if current_user.id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only update your own profile"
+        )
+    
+    # Get user from database
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not db_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
+    
+    # Update allowed fields only
+    allowed_fields = ['full_name', 'age', 'city', 'phone', 'occupation']
+    for field in allowed_fields:
+        if field in profile_data:
+            setattr(db_user, field, profile_data[field])
+    
+    db.commit()
+    db.refresh(db_user)
+    
+    # Log profile update
+    log_access(db, current_user.id, "update_profile", request)
+    
+    return db_user
+
+
+# ============ ADMIN ENDPOINTS ============
+
+@app.post("/api/admin/create-admin", response_model=schemas.User, status_code=status.HTTP_201_CREATED)
+def create_admin(
+    user: schemas.UserCreate,
+    request: Request,
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Create a new admin user (admin only)"""
+    # Check if user already exists
+    db_user = db.query(models.User).filter(
+        or_(models.User.email == user.email, models.User.username == user.username)
+    ).first()
+    
+    if db_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email or username already registered"
+        )
+    
+    # Create new admin user
+    hashed_password = auth.get_password_hash(user.password)
+    db_user = models.User(
+        email=user.email,
+        username=user.username,
+        full_name=user.full_name,
+        password_hash=hashed_password,
+        role="admin"  # Force admin role
+    )
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    
+    # Log admin creation
+    log_access(db, current_user.id, "create_admin", request, "user", db_user.id)
+    
+    return db_user
+
+
+@app.put("/api/admin/users/{user_id}/role", response_model=schemas.User)
+def update_user_role(
+    user_id: int,
+    role: str = Query(..., regex="^(admin|user)$"),
+    request: Request = None,
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Update a user's role (admin only)"""
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Prevent admin from demoting themselves
+    if db_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot change your own role"
+        )
+    
+    db_user.role = role
+    db.commit()
+    db.refresh(db_user)
+    
+    # Log role change
+    log_access(db, current_user.id, "update_role", request, "user", db_user.id)
+    
+    return db_user
+
+
+@app.get("/api/admin/users")
+def get_all_users(
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Get all users with their books (admin only)"""
+    users = db.query(models.User).all()
+    result = []
+    for user in users:
+        user_data = {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": user.role,
+            "is_active": user.is_active,
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+            "books": [
+                {"id": book.id, "title": book.title, "file_name": book.file_name}
+                for book in user.books
+            ]
+        }
+        result.append(user_data)
+    return result
+
+
+@app.get("/api/admin/logs", response_model=List[schemas.AccessLog])
+def get_access_logs(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    user_id: Optional[int] = Query(None),
+    action: Optional[str] = Query(None),
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Get access logs (admin only)"""
+    query = db.query(models.AccessLog)
+    
+    if user_id:
+        query = query.filter(models.AccessLog.user_id == user_id)
+    if action:
+        query = query.filter(models.AccessLog.action == action)
+    
+    logs = query.order_by(models.AccessLog.timestamp.desc()).offset(skip).limit(limit).all()
+    return logs
+
+
+# ============ SETUP ENDPOINTS (Remove in production) ============
+
+@app.get("/api/setup/users")
+def list_all_users_for_setup(db: Session = Depends(deps.get_db)):
+    """List all users (NO AUTH - for setup only)"""
+    users = db.query(models.User).all()
+    return [
+        {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active
+        }
+        for user in users
+    ]
+
+
+@app.post("/api/setup/make-admin/{username}")
+@app.get("/api/setup/make-admin/{username}")
+def make_user_admin_setup(username: str, db: Session = Depends(deps.get_db)):
+    """Promote user to admin (NO AUTH - for setup only)"""
+    user = db.query(models.User).filter(models.User.username == username).first()
+    
+    if not user:
+        raise HTTPException(status_code=404, detail=f"User '{username}' not found")
+    
+    if user.role == "admin":
+        return {"message": f"User '{username}' is already an admin", "user": user}
+    
+    user.role = "admin"
+    db.commit()
+    db.refresh(user)
+    
+    return {
+        "message": f"Successfully promoted '{username}' to admin!",
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role
+        }
+    }
+
+
+# ============ HEALTH CHECK ============
+
+@app.get("/")
+def read_root():
+    return {
+        "message": "Intelligent Book Summarization Platform API",
+        "version": "1.0.0",
+        "status": "running"
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "timestamp": datetime.now().isoformat()}
+

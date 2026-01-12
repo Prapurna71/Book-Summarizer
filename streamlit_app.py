@@ -1,7 +1,11 @@
 import streamlit as st
 import requests
 import os
+from dotenv import load_dotenv
 from datetime import datetime
+
+# Load variables from .env if present
+load_dotenv()
 
 # API Configuration
 API_URL = os.getenv("API_URL", "http://localhost:8000")

@@ -1,358 +1,882 @@
 import streamlit as st
 import requests
 import os
+import time
+import base64
 from dotenv import load_dotenv
 from datetime import datetime
 
-# Load variables from .env if present
+# Load environment variables
 load_dotenv()
 
 # API Configuration
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+API_URL = "http://127.0.0.1:8000"
 
+# Page configuration
 st.set_page_config(
-    page_title="Book Summarizer", 
-    page_icon="📚", 
+    page_title="AI Summarizer",
+    page_icon="📄",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
-# Custom CSS for professional styling
+# ============ CUSTOM CSS FOR NEW DESIGN ============
 st.markdown("""
 <style>
-    /* Main theme colors */
-    :root {
-        --primary-color: #4F46E5;
-        --secondary-color: #06B6D4;
-        --accent-color: #F59E0B;
-        --success-color: #10B981;
-        --danger-color: #EF4444;
-        --dark-bg: #1F2937;
-        --light-bg: #F9FAFB;
+    /* Import Google Fonts */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    
+    /* Global Styles */
+    * {
+        font-family: 'Inter', sans-serif;
     }
     
-    /* Professional Gradient Background */
     .stApp {
-        background: linear-gradient(135deg, #f5f7fa 0%, #e4e8f0 50%, #dfe6f0 100%);
-        background-attachment: fixed;
+        background: #F8FAFC;
     }
     
-    /* Subtle animated gradient overlay */
-    .stApp::before {
-        content: '';
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: 
-            radial-gradient(ellipse at top left, rgba(102, 126, 234, 0.08) 0%, transparent 50%),
-            radial-gradient(ellipse at bottom right, rgba(118, 75, 162, 0.08) 0%, transparent 50%),
-            radial-gradient(ellipse at center, rgba(79, 70, 229, 0.03) 0%, transparent 70%);
-        pointer-events: none;
-        z-index: 0;
-    }
-    
-    /* Ensure content is above gradient */
-    .main .block-container {
-        position: relative;
-        z-index: 1;
-    }
+    /* Hide Streamlit branding */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header {visibility: hidden;}
     
     /* Remove default padding */
     .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
+        padding: 0 !important;
+        max-width: 100% !important;
     }
-    
-    /* Custom cards with glass effect */
-    .custom-card {
-        background: rgba(255, 255, 255, 0.9);
-        backdrop-filter: blur(10px);
-        padding: 1.5rem;
-        border-radius: 12px;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-        margin-bottom: 1rem;
-        border-left: 4px solid #4F46E5;
-    }
-    
-    /* Gradient headers */
-    .gradient-text {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        font-size: 2.5rem;
-        font-weight: 700;
-        margin-bottom: 0.5rem;
-    }
-    
-    /* Stats cards with glass effect */
-    .stat-card {
-        background: rgba(255, 255, 255, 0.95);
-        backdrop-filter: blur(10px);
-        padding: 1.5rem;
-        border-radius: 12px;
-        color: #1F2937;
-        text-align: center;
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.5);
-    }
-    
-    /* Metric cards glass effect */
-    [data-testid="metric-container"] {
-        background: rgba(255, 255, 255, 0.9);
-        backdrop-filter: blur(10px);
-        padding: 1rem;
-        border-radius: 12px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.6);
-    }
-    
-    /* Buttons */
-    .stButton>button {
-        border-radius: 8px;
-        font-weight: 600;
-        transition: all 0.3s ease;
-    }
-    
-    .stButton>button:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-    }
-    
-    /* Input fields */
-    .stTextInput>div>div>input, .stTextArea>div>div>textarea {
-        border-radius: 8px;
-        border: 2px solid #E5E7EB;
-        transition: border-color 0.3s ease;
-    }
-    
-    .stTextInput>div>div>input:focus, .stTextArea>div>div>textarea:focus {
-        border-color: #4F46E5;
-        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
-    }
-    
-    /* Expander with glass effect */
-    .streamlit-expanderHeader {
-        background: rgba(255, 255, 255, 0.9) !important;
-        backdrop-filter: blur(10px);
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.6);
-        font-weight: 600;
-    }
-    
-    [data-testid="stExpander"] {
-        background: rgba(255, 255, 255, 0.7);
-        border-radius: 12px;
-        border: 1px solid rgba(255, 255, 255, 0.5);
-    }
-    
-    /* Form containers glass effect */
-    [data-testid="stForm"] {
-        background: rgba(255, 255, 255, 0.85);
-        backdrop-filter: blur(10px);
-        padding: 1.5rem;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.6);
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
-    }
-    
-    /* Sidebar with gradient */
+
+    /* ===== SIDEBAR ===== */
     [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%) !important;
+        background-color: #ffffff;
+        border-right: 1px solid #e2e8f0;
     }
     
-    [data-testid="stSidebar"] > div:first-child {
-        background: transparent !important;
+    [data-testid="stSidebarNav"] {
+        padding-top: 1rem;
     }
     
-    [data-testid="stSidebar"] .stMarkdown {
+    .sidebar-logo {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #1E40AF;
+        padding: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 2rem;
+        border-bottom: 2px solid #F1F5F9;
+    }
+    
+    /* ===== HEADER STYLES ===== */
+    .main-header {
+        background: white;
+        padding: 1rem 3rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        position: sticky;
+        top: 0;
+        z-index: 1000;
+    }
+    
+    .logo {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #1E40AF;
+    }
+    
+    .logo-icon {
+        font-size: 1.8rem;
+    }
+    
+    .nav-links {
+        display: flex;
+        gap: 2rem;
+        align-items: center;
+    }
+    
+    .nav-link {
+        color: #64748B;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.95rem;
+        transition: color 0.15s, background 0.15s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.4rem 0.9rem;
+        border-radius: 8px;
+        min-height: 40px;
+    }
+    
+    .nav-link:hover {
+        color: #1E40AF;
+        background: #EFF6FF;
+    }
+    
+    .nav-buttons {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
+    }
+    
+    /* ===== BUTTON STYLES ===== */
+    .btn-primary {
+        background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+        color: white;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        border: none;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+        text-decoration: none;
+        display: inline-block;
+    }
+    
+    .btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+    }
+    
+    .btn-secondary {
+        background: white;
+        color: #1E40AF;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        border: 2px solid #1E40AF;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+        text-decoration: none;
+        display: inline-block;
+    }
+    
+    .btn-secondary:hover {
+        background: #EFF6FF;
+    }
+    
+    /* ===== HERO SECTION ===== */
+    .landing-hero {
+        background: linear-gradient(180deg,#f8fafc 0%, #eef2ff 55%);
+        padding: 6rem 2rem;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        flex-direction: column;
+    }
+
+    .hero-card {
+        background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(255,255,255,0.95));
+        border-radius: 20px;
+        padding: 2.5rem;
+        max-width: 1100px;
+        width: 100%;
+        display: flex;
+        gap: 2rem;
+        align-items: center;
+        box-shadow: 0 10px 30px rgba(2,6,23,0.08);
+    }
+
+    .hero-content {
+        max-width: 640px;
+    }
+
+    .hero-title {
+        font-size: 3.6rem;
+        font-weight: 800;
+        color: #0f172a;
+        line-height: 1.05;
+        margin-bottom: 0.6rem;
+    }
+
+    .hero-subtitle {
+        font-size: 1.125rem;
+        color: #475569;
+        margin-bottom: 1.4rem;
+        line-height: 1.7;
+    }
+
+    .feature-list { list-style: none; padding: 0; margin-bottom: 1rem; }
+
+    .feature-card {
+        background: white;
+        border-radius: 14px;
+        padding: 1.1rem;
+        box-shadow: 0 6px 18px rgba(15,23,42,0.06);
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .feature-card:hover { transform: translateY(-6px); box-shadow: 0 14px 30px rgba(15,23,42,0.12); }
+
+    .feature-icon-decor {
+        background: linear-gradient(135deg,#60a5fa 0%,#7c3aed 100%);
+        color: white;
+        border-radius: 12px;
+        padding: 0.6rem;
+        font-size: 1.25rem;
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+        margin-right:0.75rem;
+    }
+
+    .cta-large .stButton > button {
+        padding: 0.95rem 2rem;
+        font-size: 1.05rem;
+        border-radius: 12px;
+        box-shadow: 0 8px 24px rgba(37,99,235,0.18);
+    }
+    
+    /* ===== CARD STYLES ===== */
+    .card {
+        background: white;
+        border-radius: 16px;
+        box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
+        padding: 2rem;
+        margin: 1rem 0;
+    }
+    
+    .card-header {
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: #1E293B;
+        margin-bottom: 1.5rem;
+        text-align: center;
+    }
+    
+    /* ===== TAB STYLES ===== */
+    .tab-container {
+        display: flex;
+        gap: 0;
+        margin-bottom: 1.5rem;
+        background: #F1F5F9;
+        border-radius: 12px;
+        padding: 0.25rem;
+    }
+    
+    .tab-btn {
+        flex: 1;
+        padding: 1rem 1.5rem;
+        border: none;
+        background: transparent;
+        border-radius: 10px;
+        font-weight: 500;
+        color: #64748B;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+    }
+    
+    .tab-btn.active {
+        background: white;
+        color: #1E293B;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    
+    /* ===== UPLOAD AREA ===== */
+    .upload-area {
+        border: 2px dashed #CBD5E1;
+        border-radius: 12px;
+        padding: 3rem 2rem;
+        text-align: center;
+        background: #F8FAFC;
+        transition: all 0.2s;
+        cursor: pointer;
+    }
+    
+    .upload-area:hover {
+        border-color: #2563EB;
+        background: #EFF6FF;
+    }
+    
+    .upload-icon {
+        font-size: 3rem;
+        color: #94A3B8;
+        margin-bottom: 1rem;
+    }
+    
+    .upload-text {
+        color: #64748B;
+        font-size: 1rem;
+        margin-bottom: 1rem;
+    }
+    
+    /* ===== TEXT AREA ===== */
+    .text-input-area {
+        width: 100%;
+        min-height: 200px;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 1rem;
+        font-size: 1rem;
+        resize: vertical;
+        transition: border-color 0.2s;
+    }
+    
+    .text-input-area:focus {
+        outline: none;
+        border-color: #2563EB;
+    }
+    
+    /* ===== SUMMARY RESULT ===== */
+    .result-card {
+        background: white;
+        border-radius: 16px;
+        padding: 2rem;
+        box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+    }
+    
+    .result-header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+    
+    .success-badge {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        background: #DCFCE7;
+        color: #166534;
+        padding: 0.5rem 1rem;
+        border-radius: 20px;
+        font-weight: 500;
+    }
+    
+    .summary-box {
+        background: #F8FAFC;
+        border-radius: 12px;
+        padding: 1.5rem;
+        color: #334155;
+        line-height: 1.8;
+        font-size: 1rem;
+        margin-bottom: 1.5rem;
+        white-space: pre-wrap; /* This ensures newlines are respected */
+        font-family: inherit;
+    }
+    
+    .action-buttons {
+        display: flex;
+        gap: 1rem;
+        justify-content: center;
+    }
+    
+    .btn-copy {
+        background: #2563EB;
+        color: white;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        border: none;
+        font-weight: 500;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    
+    .btn-download {
+        background: #10B981;
+        color: white;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        border: none;
+        font-weight: 500;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    
+    /* ===== SLIDER ===== */
+    .length-slider-container {
+        margin-top: 2rem;
+        padding: 1.5rem;
+        background: #F8FAFC;
+        border-radius: 12px;
+    }
+    
+    .slider-label {
+        text-align: center;
+        color: #64748B;
+        font-weight: 500;
+        margin-bottom: 1rem;
+    }
+    
+    .slider-labels {
+        display: flex;
+        justify-content: space-between;
+        color: #94A3B8;
+        font-size: 0.875rem;
+    }
+    
+    /* ===== ADMIN DASHBOARD ===== */
+    .dashboard-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 1.75rem;
+        font-weight: 700;
+        color: #1E293B;
+        margin-bottom: 2rem;
+    }
+    
+    .stat-cards {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+    
+    .stat-card {
+        padding: 1.5rem;
+        border-radius: 12px;
         color: white;
     }
     
-    /* Success/Error messages with glass */
-    .stSuccess {
-        background: rgba(209, 250, 229, 0.9);
-        backdrop-filter: blur(10px);
-        border-left: 4px solid #10B981;
-        border-radius: 8px;
-        padding: 1rem;
+    .stat-card.blue { background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); }
+    .stat-card.purple { background: linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%); }
+    .stat-card.green { background: linear-gradient(135deg, #10B981 0%, #059669 100%); }
+    .stat-card.orange { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
+    
+    .stat-number {
+        font-size: 2.5rem;
+        font-weight: 700;
+        margin-bottom: 0.25rem;
     }
     
-    .stError {
-        background: rgba(254, 226, 226, 0.9);
-        backdrop-filter: blur(10px);
-        border-left: 4px solid #EF4444;
-        border-radius: 8px;
-        padding: 1rem;
+    .stat-label {
+        font-size: 0.875rem;
+        opacity: 0.9;
     }
     
-    .stWarning {
-        background: rgba(254, 243, 199, 0.9);
-        backdrop-filter: blur(10px);
-        border-left: 4px solid #F59E0B;
-        border-radius: 8px;
-        padding: 1rem;
-    }
-    
-    .stInfo {
-        background: rgba(219, 234, 254, 0.9);
-        backdrop-filter: blur(10px);
-        border-left: 4px solid #3B82F6;
-        border-radius: 8px;
-        padding: 1rem;
-    }
-    
-    /* Tabs with subtle gradient */
-    .stTabs [data-baseweb="tab-list"] {
-        background: rgba(255, 255, 255, 0.6);
+    /* ===== TABLE STYLES ===== */
+    .data-table {
+        width: 100%;
+        border-collapse: collapse;
+        background: white;
         border-radius: 12px;
-        padding: 0.5rem;
+        overflow: hidden;
+    }
+    
+    .data-table th {
+        background: #F8FAFC;
+        padding: 1rem;
+        text-align: left;
+        font-weight: 600;
+        color: #475569;
+        font-size: 0.875rem;
+    }
+    
+    .data-table td {
+        padding: 1rem;
+        border-top: 1px solid #E2E8F0;
+        color: #334155;
+    }
+    
+    .status-badge {
+        padding: 0.25rem 0.75rem;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    
+    .status-active {
+        background: #DCFCE7;
+        color: #166534;
+    }
+    
+    .status-inactive {
+        background: #FEF3C7;
+        color: #92400E;
+    }
+    
+    .action-link {
+        color: #2563EB;
+        text-decoration: none;
+        font-size: 0.875rem;
+        margin-right: 0.75rem;
+    }
+    
+    .action-link.delete {
+        color: #DC2626;
+    }
+    
+    /* ===== PROFILE DROPDOWN ===== */
+    .profile-menu {
+        position: relative;
+        display: inline-block;
+    }
+    
+    .profile-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #2563EB 0%, #7C3AED 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    
+    .dropdown-menu {
+        position: absolute;
+        right: 0;
+        top: 100%;
+        background: white;
+        border-radius: 12px;
+        box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+        padding: 0.5rem 0;
+        min-width: 180px;
+        z-index: 1000;
+    }
+    
+    .dropdown-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.75rem 1rem;
+        color: #475569;
+        text-decoration: none;
+        transition: background 0.2s;
+    }
+    
+    .dropdown-item:hover {
+        background: #F1F5F9;
+    }
+    
+    /* ===== FORM STYLES ===== */
+    .form-group {
+        margin-bottom: 1.5rem;
+    }
+    
+    .form-label {
+        display: block;
+        margin-bottom: 0.5rem;
+        font-weight: 500;
+        color: #374151;
+    }
+    
+    .form-input {
+        width: 100%;
+        padding: 0.75rem 1rem;
+        border: 1px solid #D1D5DB;
+        border-radius: 8px;
+        font-size: 1rem;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    
+    .form-input:focus {
+        outline: none;
+        border-color: #2563EB;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    
+    /* ===== RESPONSIVE STREAMLIT OVERRIDES ===== */
+    .stButton > button {
+        background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+        color: white;
+        border: none;
+        border-radius: 8px;
+        padding: 0.5rem 1rem;
+        font-weight: 600;
+        font-size: 0.95rem;
+        transition: all 0.15s;
+        min-height: 40px;
+    }
+    
+    .stButton > button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+    }
+    
+    .stTextInput > div > div > input {
+        border-radius: 8px;
+        border: 1px solid #D1D5DB;
+        padding: 0.75rem 1rem;
+    }
+    
+    .stTextInput > div > div > input:focus {
+        border-color: #2563EB;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    
+    .stTextArea > div > div > textarea {
+        border-radius: 12px;
+        border: 1px solid #D1D5DB;
+        padding: 1rem;
+    }
+    
+    .stSelectbox > div > div {
+        border-radius: 8px;
+    }
+    
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 0;
+        background: #F1F5F9;
+        border-radius: 12px;
+        padding: 0.25rem;
     }
     
     .stTabs [data-baseweb="tab"] {
-        background: transparent;
-        border-radius: 8px;
+        border-radius: 10px;
+        padding: 0.75rem 1.5rem;
+        font-weight: 500;
     }
     
     .stTabs [aria-selected="true"] {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-        color: white !important;
+        background: white;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
     }
     
-    /* Text inputs glass effect */
-    .stTextInput > div > div {
-        background: rgba(255, 255, 255, 0.9);
-        border-radius: 8px;
+    /* Hide sidebar completely on landing */
+    [data-testid="stSidebar"] {
+        display: none;
     }
     
-    .stTextArea > div > div {
-        background: rgba(255, 255, 255, 0.9);
-        border-radius: 8px;
+    /* Progress bar */
+    .stProgress > div > div > div > div {
+        background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
     }
     
-    /* File uploader glass effect */
-    [data-testid="stFileUploader"] {
-        background: rgba(255, 255, 255, 0.7);
-        border-radius: 12px;
-        padding: 1rem;
-        border: 2px dashed rgba(102, 126, 234, 0.3);
+    /* Metrics styling */
+    [data-testid="stMetricValue"] {
+        font-size: 2rem;
+        font-weight: 700;
+        color: #1E293B;
     }
     
-    [data-testid="stFileUploader"]:hover {
-        border-color: rgba(102, 126, 234, 0.6);
-        background: rgba(255, 255, 255, 0.9);
-    }
-    
-    /* Tab styling */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-    }
-    
-    .stTabs [data-baseweb="tab"] {
-        border-radius: 8px 8px 0 0;
-        padding: 12px 24px;
-        font-weight: 600;
+    [data-testid="stMetricLabel"] {
+        color: #64748B;
     }
     
     /* File uploader */
     [data-testid="stFileUploader"] {
-        border: 2px dashed #D1D5DB;
+        border: 2px dashed #CBD5E1;
         border-radius: 12px;
         padding: 2rem;
-        background: white;
+        background: #F8FAFC;
     }
     
-    /* Metric cards */
-    [data-testid="stMetricValue"] {
-        font-size: 2rem;
-        font-weight: 700;
-    }
-    
-    /* Divider */
-    hr {
-        margin: 2rem 0;
-        border: none;
-        border-top: 2px solid #E5E7EB;
+    [data-testid="stFileUploader"]:hover {
+        border-color: #2563EB;
+        background: #EFF6FF;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# Session state
+# ============ SESSION STATE INITIALIZATION ============
 if 'token' not in st.session_state:
     st.session_state.token = None
 if 'user' not in st.session_state:
     st.session_state.user = None
+if 'page' not in st.session_state:
+    st.session_state.page = 'landing'
+if 'summary_result' not in st.session_state:
+    st.session_state.summary_result = None
 
-
+# ============ API HELPER FUNCTIONS ============
 def make_request(method: str, endpoint: str, **kwargs):
     """Make authenticated API request"""
     headers = kwargs.pop('headers', {})
     if st.session_state.token:
         headers['Authorization'] = f"Bearer {st.session_state.token}"
     
+    if 'timeout' not in kwargs:
+        kwargs['timeout'] = 300
+    
     url = f"{API_URL}{endpoint}"
     try:
         response = requests.request(method, url, headers=headers, **kwargs)
         return response
+    except requests.exceptions.ConnectionError:
+        st.error("❌ Cannot connect to server. Please ensure the backend is running.")
+        return None
+    except requests.exceptions.Timeout:
+        st.error("❌ Request timed out. Try with a smaller text.")
+        return None
     except Exception as e:
-        st.error(f"❌ API Error: {str(e)}")
+        st.error(f"❌ Error: {str(e)}")
         return None
 
+def logout():
+    """Clear session and logout"""
+    st.session_state.token = None
+    st.session_state.user = None
+    st.session_state.page = 'landing'
+    st.rerun()
 
-def login_page():
-    """Login page - Professional Design"""
-    # Centered container
+# ============ HEADER COMPONENT ============
+def render_header(logged_in=False, show_links=False):
+    """Render the main header. Set `show_links=True` to display landing page links."""
+    links_html = ''
+    if show_links:
+        links_html = (
+            '<a href="#" class="nav-link">Home</a>'
+            '<a href="#" class="nav-link">Features</a>'
+            '<a href="#" class="nav-link">Pricing</a>'
+        )
+
+    welcome_html = ''
+    if logged_in and st.session_state.user:
+        user_name = st.session_state.user.get("full_name") or st.session_state.user.get("username") or "User"
+        welcome_html = f'<span class="nav-link" style="background:transparent; color:#64748B;">Welcome, {user_name}</span>'
+
+    header_html = (
+        '<div class="main-header">'
+            '<div class="logo">'
+                '<span class="logo-icon">📄</span>'
+                '<span>AI Summarizer</span>'
+            '</div>'
+            f'<div class="nav-links">{links_html}{welcome_html}</div>'
+        '</div>'
+    )
+
+    st.markdown(header_html, unsafe_allow_html=True)
+
+# ============ LANDING PAGE ============
+def landing_page():
+    """Modern landing page with Feature Hero Section"""
+    # Custom CSS for Landing Page
     st.markdown("""
     <style>
-    .login-container {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        min-height: 80vh;
-    }
+        .landing-container {
+            padding: 4rem 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .hero-title {
+            font-size: 3.5rem;
+            font-weight: 800;
+            color: #1E293B;
+            margin-bottom: 0.5rem;
+            text-align: center;
+        }
+        .hero-subtitle {
+            font-size: 1.5rem;
+            color: #475569;
+            text-align: center;
+            margin-bottom: 4rem;
+        }
+        .feature-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        .feature-icon {
+            color: #2563EB;
+            font-size: 1.5rem;
+            margin-top: -0.2rem;
+        }
+        .feature-title {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #1E293B;
+            margin-bottom: 0.25rem;
+        }
+        .feature-desc {
+            color: #64748B;
+            font-size: 1rem;
+            line-height: 1.5;
+        }
+        .hero-image-placeholder {
+            background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%);
+            border-radius: 20px;
+            padding: 2rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 400px;
+        }
     </style>
     """, unsafe_allow_html=True)
     
-    col1, col2, col3 = st.columns([1, 2, 1])
+    st.markdown('<div class="landing-container">', unsafe_allow_html=True)
+    
+    # Title Section
+    st.markdown('<h1 class="hero-title">AI Summarizer</h1>', unsafe_allow_html=True)
+    st.markdown('<p class="hero-subtitle">Summarize Your Text and Documents <strong>Instantly</strong>.</p>', unsafe_allow_html=True)
+    
+    # Features as a row
+    c1, c2, c3 = st.columns(3, gap="medium")
+    
+    with c1:
+        st.markdown("""
+        <div style="text-align: center; padding: 1.5rem; background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); height: 100%;">
+            <div style="color: #2563EB; font-size: 2rem; margin-bottom: 1rem;">⚡</div>
+            <div style="font-weight: 600; font-size: 1.1rem; margin-bottom: 0.5rem; color: #1E293B;">Quick & Accurate</div>
+            <div style="color: #64748B; font-size: 0.95rem;">Generate concise summaries of your text and documents with precision.</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with c2:
+        st.markdown("""
+        <div style="text-align: center; padding: 1.5rem; background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); height: 100%;">
+            <div style="color: #2563EB; font-size: 2rem; margin-bottom: 1rem;">🎚️</div>
+            <div style="font-weight: 600; font-size: 1.1rem; margin-bottom: 0.5rem; color: #1E293B;">Adjustable Length</div>
+            <div style="color: #64748B; font-size: 0.95rem;">Control the length of your summary to be short, medium, or long.</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with c3:
+        st.markdown("""
+        <div style="text-align: center; padding: 1.5rem; background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); height: 100%;">
+            <div style="color: #2563EB; font-size: 2rem; margin-bottom: 1rem;">📄</div>
+            <div style="font-weight: 600; font-size: 1.1rem; margin-bottom: 0.5rem; color: #1E293B;">text & PDF Support</div>
+            <div style="color: #64748B; font-size: 0.95rem;">Upload text files or PDFs and let our AI summarize the content for you.</div>
+        </div>
+        """, unsafe_allow_html=True)
+    
+    st.markdown("<div style='margin-top: 4rem;'></div>", unsafe_allow_html=True)
+    
+    # Centered CTA
+    c_left, c_center, c_right = st.columns([1, 0.6, 1])
+    with c_center:
+        if st.button("Get Started", key="hero_cta_center", type="primary", use_container_width=True):
+            st.session_state.page = 'login'
+            st.rerun()
+        
+    st.markdown('</div>', unsafe_allow_html=True)
+
+# ============ LOGIN PAGE ============
+def login_page():
+    """Modern login page"""
+    render_header(logged_in=False, show_links=False)
+    
+    col1, col2, col3 = st.columns([1, 1.5, 1])
     
     with col2:
-        st.markdown("<div style='padding: 3rem 0;'></div>", unsafe_allow_html=True)
-        
-        # Logo and branding
-        st.markdown("""
-        <div style='text-align: center; margin-bottom: 2rem;'>
-            <div style='width: 80px; height: 80px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                        border-radius: 20px; margin: 0 auto 1.5rem; display: flex; align-items: center; 
-                        justify-content: center; font-size: 2.5rem; box-shadow: 0 10px 30px rgba(102,126,234,0.3);'>📚</div>
-            <h1 style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); -webkit-background-clip: text; 
-                       -webkit-text-fill-color: transparent; font-size: 2.5rem; margin: 0;'>Book Summarizer</h1>
-            <p style='color: #6B7280; font-size: 1rem; margin-top: 0.5rem;'>AI-Powered Book Analysis Platform</p>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Login card with shadow
-        st.markdown("""
-        <div style='background: white; padding: 2rem; border-radius: 20px; 
-                    box-shadow: 0 20px 60px rgba(0,0,0,0.1); border: 1px solid #E5E7EB;'>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        st.markdown("<h3 style='text-align: center; color: #1F2937; margin-bottom: 0.5rem;'>Welcome Back</h3>", unsafe_allow_html=True)
-        st.markdown("<p style='text-align: center; color: #6B7280; margin-bottom: 1.5rem;'>Sign in to continue</p>", unsafe_allow_html=True)
+        st.markdown("<div style='padding: 3rem 0; text-align:center;'><h2 style='color: #1E293B; font-size:1.75rem; margin-bottom:0.25rem;'>Welcome Back</h2><p style='color:#64748B; margin-top:0.25rem;'>Sign in to your account</p></div>", unsafe_allow_html=True)
         
         with st.form("login_form"):
             username = st.text_input("Username", placeholder="Enter your username")
             password = st.text_input("Password", type="password", placeholder="Enter your password")
             
-            st.markdown("<div style='padding: 0.5rem 0;'></div>", unsafe_allow_html=True)
+            col_submit, col_back = st.columns(2)
+            with col_submit:
+                submitted = st.form_submit_button("Sign In", use_container_width=True, type="primary")
+            with col_back:
+                back = st.form_submit_button("← Back", use_container_width=True)
             
-            login_btn = st.form_submit_button("🔐 Sign In", use_container_width=True, type="primary")
+            if back:
+                st.session_state.page = 'landing'
+                st.rerun()
             
-            if login_btn:
-                if not username or not password:
-                    st.error("Please fill in all fields")
-                else:
+            if submitted:
+                if username and password:
                     response = make_request(
                         "POST",
                         "/api/auth/login",
@@ -360,963 +884,760 @@ def login_page():
                     )
                     
                     if response and response.status_code == 200:
-                        data = response.json()
-                        st.session_state.token = data['access_token']
+                        token_data = response.json()
+                        st.session_state.token = token_data["access_token"]
                         
+                        # Get user info
                         user_response = make_request("GET", "/api/auth/me")
                         if user_response and user_response.status_code == 200:
                             st.session_state.user = user_response.json()
-                            st.success("✅ Login successful!")
+                            st.session_state.page = 'dashboard'
                             st.rerun()
                     else:
-                        st.error("❌ Invalid credentials")
+                        st.error("Invalid username or password")
+                else:
+                    st.warning("Please fill in all fields")
         
-        st.markdown("<div style='text-align: center; padding: 1rem 0;'></div>", unsafe_allow_html=True)
-        
-        # Register link
-        st.markdown("<p style='text-align: center; color: #6B7280;'>Don't have an account?</p>", unsafe_allow_html=True)
-        if st.button("📝 Create Account", use_container_width=True):
-            st.session_state.show_register = True
+        st.markdown("<div style='text-align: center; margin-top: 1rem;'>", unsafe_allow_html=True)
+        st.markdown("<p style='color: #64748B;'>Don't have an account?</p>", unsafe_allow_html=True)
+        if st.button("Create Account", key="to_register"):
+            st.session_state.page = 'register'
             st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
-
+# ============ REGISTER PAGE ============
 def register_page():
-    """Registration page - Professional Design"""
-    col1, col2, col3 = st.columns([1, 2.5, 1])
+    """Modern registration page"""
+    render_header(logged_in=False, show_links=False)
+    
+    col1, col2, col3 = st.columns([1, 1.5, 1])
     
     with col2:
         st.markdown("<div style='padding: 2rem 0;'></div>", unsafe_allow_html=True)
         
-        # Logo and branding
         st.markdown("""
         <div style='text-align: center; margin-bottom: 2rem;'>
-            <div style='width: 70px; height: 70px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                        border-radius: 16px; margin: 0 auto 1rem; display: flex; align-items: center; 
-                        justify-content: center; font-size: 2rem; box-shadow: 0 8px 25px rgba(102,126,234,0.3);'>📚</div>
-            <h1 style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); -webkit-background-clip: text; 
-                       -webkit-text-fill-color: transparent; font-size: 2rem; margin: 0;'>Create Account</h1>
-            <p style='color: #6B7280; font-size: 0.95rem; margin-top: 0.5rem;'>Join the AI-Powered Reading Platform</p>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Progress indicator
-        st.markdown("""
-        <div style='display: flex; justify-content: center; gap: 2rem; margin-bottom: 1.5rem;'>
-            <div style='text-align: center;'>
-                <div style='width: 35px; height: 35px; background: #667eea; border-radius: 50%; color: white; 
-                            display: inline-flex; align-items: center; justify-content: center; font-weight: 600;'>1</div>
-                <p style='font-size: 0.75rem; color: #6B7280; margin: 0.3rem 0 0;'>Personal</p>
-            </div>
-            <div style='text-align: center;'>
-                <div style='width: 35px; height: 35px; background: #E5E7EB; border-radius: 50%; color: #6B7280; 
-                            display: inline-flex; align-items: center; justify-content: center; font-weight: 600;'>2</div>
-                <p style='font-size: 0.75rem; color: #6B7280; margin: 0.3rem 0 0;'>Account</p>
-            </div>
-            <div style='text-align: center;'>
-                <div style='width: 35px; height: 35px; background: #E5E7EB; border-radius: 50%; color: #6B7280; 
-                            display: inline-flex; align-items: center; justify-content: center; font-weight: 600;'>3</div>
-                <p style='font-size: 0.75rem; color: #6B7280; margin: 0.3rem 0 0;'>Role</p>
-            </div>
+            <div style='font-size: 3rem; margin-bottom: 0.5rem;'>📄</div>
+            <h2 style='color: #1E293B; font-size: 1.75rem; margin-bottom: 0.5rem;'>Create Account</h2>
+            <p style='color: #64748B;'>Join AI Summarizer today</p>
         </div>
         """, unsafe_allow_html=True)
         
         with st.form("register_form"):
-            # Tabbed interface
-            tab1, tab2, tab3 = st.tabs(["👤 Personal", "🔐 Account", "🎯 Role"])
-            
-            with tab1:
-                full_name = st.text_input("Full Name", placeholder="Enter your full name")
-                
-                col1, col2 = st.columns(2)
-                with col1:
-                    age = st.number_input("Age", min_value=13, max_value=120, step=1, value=25)
-                    city = st.text_input("City", placeholder="Your city")
-                with col2:
-                    phone = st.text_input("Phone", placeholder="+1234567890")
-                    occupation = st.text_input("Occupation", placeholder="Your profession")
-                
-                email = st.text_input("Email", placeholder="your.email@example.com")
-            
-            with tab2:
-                username = st.text_input("Username", placeholder="Choose a unique username")
-                password = st.text_input("Password", type="password", placeholder="Min 6 characters")
-                confirm_password = st.text_input("Confirm Password", type="password")
-            
-            with tab3:
-                role = st.selectbox(
-                    "Account Type",
-                    options=["User", "Admin"],
-                    help="Select 'Admin' if you have an admin passcode"
-                )
-                
-                admin_passcode = None
-                if role == "Admin":
-                    admin_passcode = st.text_input(
-                        "Admin Passcode",
-                        type="password",
-                        help="Enter the admin passcode"
-                    )
-                    st.info("🔑 Contact administrator for passcode")
-            
-            st.markdown("<br>", unsafe_allow_html=True)
+            col_a, col_b = st.columns(2)
+            with col_a:
+                username = st.text_input("Username *")
+                email = st.text_input("Email *")
+                password = st.text_input("Password *", type="password")
+                phone_number = st.text_input("Phone Number *", placeholder="e.g. +1234567890")
+            with col_b:
+                full_name = st.text_input("Full Name *")
+                city = st.text_input("City")
+                confirm_password = st.text_input("Confirm Password *", type="password")
+                pincode = st.text_input("Pincode *", placeholder="Postal / ZIP code")
+                role = st.selectbox("Role", ["user", "admin"], index=0)
             
             col_submit, col_back = st.columns(2)
-            submit_btn = col_submit.form_submit_button("✅ Create Account", use_container_width=True, type="primary")
-            back_btn = col_back.form_submit_button("← Back to Login", use_container_width=True)
+            with col_submit:
+                submitted = st.form_submit_button("Create Account", use_container_width=True, type="primary")
+            with col_back:
+                back = st.form_submit_button("← Back", use_container_width=True)
             
-            if submit_btn:
-                errors = []
-                if not all([username, email, password, full_name, city, phone, occupation]):
-                    errors.append("Please fill in all required fields")
-                if password != confirm_password:
-                    errors.append("Passwords do not match")
-                if len(password) < 6:
-                    errors.append("Password must be at least 6 characters")
-                if age < 13:
-                    errors.append("You must be at least 13 years old")
-                
-                if role == "Admin":
-                    if not admin_passcode:
-                        errors.append("Admin passcode is required")
-                    elif admin_passcode != "admin@1234":
-                        errors.append("Invalid admin passcode")
-                
-                if errors:
-                    for error in errors:
-                        st.error(f"❌ {error}")
+            if back:
+                st.session_state.page = 'landing'
+                st.rerun()
+            
+            if submitted:
+                if not all([username, email, password, full_name, confirm_password, phone_number, pincode]):
+                    st.error("Please fill in all required fields")
+                elif password != confirm_password:
+                    st.error("Passwords do not match")
                 else:
-                    reg_data = {
-                        "username": username,
-                        "email": email,
-                        "password": password,
-                        "full_name": full_name,
-                        "age": age,
-                        "city": city,
-                        "phone": phone,
-                        "occupation": occupation,
-                        "role": role.lower()
-                    }
-                    
-                    if role == "Admin":
-                        reg_data["admin_passcode"] = admin_passcode
-                    
                     response = make_request(
                         "POST",
                         "/api/auth/register",
-                        json=reg_data
+                        json={
+                            "username": username,
+                            "email": email,
+                            "password": password,
+                            "full_name": full_name,
+                            "city": city,
+                            "phone_number": phone_number,
+                            "pincode": pincode,
+                            "role": role
+                        }
                     )
                     
                     if response and response.status_code == 201:
-                        st.success("✅ Account created! Please login.")
-                        st.session_state.show_register = False
+                        st.success("✅ Account created successfully! Please login.")
+                        time.sleep(1)
+                        st.session_state.page = 'login'
                         st.rerun()
-                    else:
-                        error_msg = response.json().get('detail', 'Registration failed') if response else 'Registration failed'
-                        st.error(f"❌ {error_msg}")
-            
-            if back_btn:
-                st.session_state.show_register = False
-                st.rerun()
+                    elif response:
+                        error = response.json().get('detail', 'Registration failed')
+                        st.error(f"❌ {error}")
 
-
+# ============ DASHBOARD PAGE ============
 def dashboard_page():
-    """Main dashboard - Professional UI"""
-    # Safety check for user data
-    if st.session_state.user is None:
-        st.session_state.token = None
-        st.rerun()
-        return
+    """Main dashboard after login"""
+    render_header(logged_in=True)
     
-    # Check if user is admin
-    is_admin = st.session_state.user.get('role') == 'admin'
-    
-    # Professional Global Styles
-    st.markdown("""
-    <style>
-    /* Clean Sidebar Styling */
-    [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
-    }
-    [data-testid="stSidebar"] * {
-        color: white !important;
-    }
-    [data-testid="stSidebar"] .stRadio label {
-        color: rgba(255,255,255,0.9) !important;
-    }
-    [data-testid="stSidebar"] hr {
-        border-color: rgba(255,255,255,0.2) !important;
-    }
-    
-    /* Sidebar Navigation Buttons */
-    [data-testid="stSidebar"] .stButton button {
-        background: rgba(255,255,255,0.1) !important;
-        border: 1px solid rgba(255,255,255,0.2) !important;
-        color: white !important;
-        transition: all 0.3s ease;
-    }
-    [data-testid="stSidebar"] .stButton button:hover {
-        background: rgba(255,255,255,0.2) !important;
-        transform: translateX(5px);
-    }
-    
-    /* Main Content Area */
-    .main .block-container {
-        padding-top: 2rem;
-        max-width: 1200px;
-    }
-    
-    /* Cards and Containers */
-    .profile-card {
-        background: white;
-        border-radius: 16px;
-        padding: 1.5rem;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
-        border: 1px solid #E5E7EB;
-    }
-    
-    /* Smooth Animations */
-    .stButton button {
-        transition: all 0.3s ease !important;
-    }
-    </style>
-    """, unsafe_allow_html=True)
-    
-    # Professional Sidebar
-    with st.sidebar:
-        # User Profile Section
-        st.markdown(f"""
-        <div style='text-align: center; padding: 1.5rem 0;'>
-            <div style='width: 80px; height: 80px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                        border-radius: 50%; margin: 0 auto 1rem; display: flex; align-items: center; 
-                        justify-content: center; font-size: 2rem; box-shadow: 0 4px 15px rgba(102,126,234,0.4);'>👤</div>
-            <h3 style='margin: 0; font-size: 1.2rem;'>{st.session_state.user.get('full_name', 'User')}</h3>
-            <p style='margin: 0.3rem 0 0; opacity: 0.7; font-size: 0.9rem;'>{st.session_state.user.get('role', 'user').title()}</p>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        st.markdown("---")
-        
-        # Navigation Menu - Different for Admin vs User
-        st.markdown("<p style='font-size: 0.8rem; opacity: 0.6; margin-bottom: 0.5rem;'>NAVIGATION</p>", unsafe_allow_html=True)
-        
-        if is_admin:
-            nav_items = [
-                ("👥 Manage Users", "manage_users"),
-                ("👤 My Profile", "profile")
-            ]
-        else:
-            nav_items = [
-                ("📚 My Books", "my_books"),
-                ("📤 Upload Book", "upload"),
-                ("👤 My Profile", "profile")
-            ]
-        
-        # Set default page if not set
-        if 'current_page' not in st.session_state:
-            st.session_state.current_page = nav_items[0][1]
-        
-        for label, page_key in nav_items:
-            is_active = st.session_state.current_page == page_key
-            if st.button(
-                label, 
-                use_container_width=True,
-                type="primary" if is_active else "secondary",
-                key=f"nav_{page_key}"
-            ):
-                st.session_state.current_page = page_key
-                st.rerun()
-        
-        st.markdown("---")
-        
-        # Logout Button at Bottom
-        st.markdown("<div style='margin-top: 2rem;'></div>", unsafe_allow_html=True)
-        if st.button("🚪 Logout", use_container_width=True, key="sidebar_logout"):
-            st.session_state.token = None
-            st.session_state.user = None
-            st.session_state.current_page = None
-            st.rerun()
-    
-    # Main Content Header
-    if is_admin:
-        st.markdown("""
-        <div style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    padding: 2rem; border-radius: 16px; margin-bottom: 2rem; color: white;'>
-            <h1 style='margin: 0; color: white; font-size: 2rem;'>🔑 Admin Dashboard</h1>
-            <p style='margin: 0.5rem 0 0; opacity: 0.9;'>Manage users and system settings</p>
-        </div>
-        """, unsafe_allow_html=True)
+    # Navigation tabs
+    # Admins see only admin dashboard + profile + logout
+    if st.session_state.user and st.session_state.user.get('role') == 'admin':
+        nav_items = [
+            ("⚙️ Admin", 'admin'),
+            ("👤 Profile", 'profile'),
+            ("🚪 Logout", 'logout')
+        ]
     else:
-        st.markdown(f"""
-        <div style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    padding: 2rem; border-radius: 16px; margin-bottom: 2rem; color: white;'>
-            <h1 style='margin: 0; color: white; font-size: 2rem;'>📚 Book Summarizer</h1>
-            <p style='margin: 0.5rem 0 0; opacity: 0.9;'>Welcome back, {st.session_state.user.get('full_name', 'User')}!</p>
-        </div>
-        """, unsafe_allow_html=True)
-    
-    # Route based on current page
-    current = st.session_state.get('current_page', nav_items[0][1])
-    
-    if current == "profile":
-        profile_page()
-    elif current == "manage_users" and is_admin:
-        admin_panel()
-    elif current == "my_books":
-        my_books_tab()
-    elif current == "upload":
-        upload_tab()
-    else:
-        # Default to first item
-        if is_admin:
-            admin_panel()
-        else:
-            my_books_tab()
+        nav_items = [
+            ("📄 Summarize", 'summarize'),
+            ("📚 My Documents", 'documents'),
+            ("👤 Profile", 'profile'),
+            ("🚪 Logout", 'logout')
+        ]
 
+    nav_cols = st.columns(len(nav_items), gap="small")
+    for i, (label, tab) in enumerate(nav_items):
+        btn_style = "background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); color: white; border: none; border-radius: 8px; padding: 0.75rem 0; font-weight: 600; font-size: 1rem; width: 100%;" if tab != 'logout' else "background: #F87171; color: white; border: none; border-radius: 8px; padding: 0.75rem 0; font-weight: 600; font-size: 1rem; width: 100%;"
+        with nav_cols[i]:
+            if tab == 'logout':
+                if st.button(label, key=f"nav_{tab}", help="Logout", use_container_width=True):
+                    logout()
+            else:
+                if st.button(label, key=f"nav_{tab}", help=label, use_container_width=True):
+                    st.session_state.dashboard_tab = tab
+    st.markdown("<hr style='margin: 1rem 0; border: none; border-top: 1px solid #E2E8F0;'>", unsafe_allow_html=True)
+    
+    # Get current tab - default to admin for admins, otherwise summarize
+    default_tab = 'admin' if (st.session_state.user and st.session_state.user.get('role') == 'admin') else 'summarize'
+    current_tab = st.session_state.get('dashboard_tab', default_tab)
+    
+    if current_tab == 'summarize':
+        summarize_tab()
+    elif current_tab == 'documents':
+        documents_tab()
+    elif current_tab == 'profile':
+        profile_tab()
+    elif current_tab == 'admin':
+        admin_tab()
 
-def profile_page():
-    """User profile page - Professional Design"""
-    user = st.session_state.user
+# ============ SUMMARIZE TAB ============
+def summarize_tab():
+    """Upload or paste content to summarize"""
+    st.markdown("<h2 style='text-align: center; color: #1E293B; margin: 2rem 0;'>Upload or Paste Your Content</h2>", unsafe_allow_html=True)
     
-    # Check if in edit mode
-    if st.session_state.get('edit_profile_mode', False):
-        # EDIT MODE - Clean Card Design
-        st.markdown("""
-        <div style='background: white; padding: 2rem; border-radius: 16px; 
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: 1px solid #E5E7EB;'>
-            <h2 style='margin: 0 0 0.5rem; color: #1F2937;'>✏️ Edit Profile</h2>
-            <p style='color: #6B7280; margin: 0;'>Update your personal information</p>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        st.markdown("<br>", unsafe_allow_html=True)
-        
-        with st.form("edit_profile_form"):
-            st.markdown("""
-            <div style='background: #F9FAFB; padding: 1.5rem; border-radius: 12px; margin-bottom: 1rem;'>
-                <h4 style='margin: 0 0 1rem; color: #374151;'>👤 Personal Information</h4>
-            </div>
-            """, unsafe_allow_html=True)
-            
-            col1, col2 = st.columns(2)
-            with col1:
-                full_name = st.text_input("Full Name", value=user.get('full_name', ''), placeholder="Enter your full name")
-                age = st.number_input("Age", min_value=13, max_value=120, value=user.get('age', 25))
-            with col2:
-                city = st.text_input("City", value=user.get('city', ''), placeholder="Enter your city")
-                occupation = st.text_input("Occupation", value=user.get('occupation', ''), placeholder="Enter your occupation")
-            
-            st.markdown("<br>", unsafe_allow_html=True)
-            st.markdown("""
-            <div style='background: #F9FAFB; padding: 1.5rem; border-radius: 12px; margin-bottom: 1rem;'>
-                <h4 style='margin: 0 0 1rem; color: #374151;'>📞 Contact Details</h4>
-            </div>
-            """, unsafe_allow_html=True)
-            
-            col3, col4 = st.columns(2)
-            with col3:
-                phone = st.text_input("Phone Number", value=user.get('phone', ''), placeholder="Enter phone number")
-            with col4:
-                st.text_input("Email", value=user.get('email', 'N/A'), disabled=True, help="Email cannot be changed")
-            
-            st.markdown("<br>", unsafe_allow_html=True)
-            
-            col_save, col_cancel = st.columns(2)
-            save_btn = col_save.form_submit_button("💾 Save Changes", use_container_width=True, type="primary")
-            cancel_btn = col_cancel.form_submit_button("Cancel", use_container_width=True)
-            
-            if save_btn:
-                if not all([full_name, city, phone, occupation]):
-                    st.error("Please fill in all required fields")
-                else:
-                    update_data = {
-                        "full_name": full_name,
-                        "age": age,
-                        "city": city,
-                        "phone": phone,
-                        "occupation": occupation
-                    }
-                    
-                    response = make_request(
-                        "PUT",
-                        f"/api/users/{user.get('id')}/profile",
-                        json=update_data
-                    )
-                    
-                    if response and response.status_code == 200:
-                        updated_user = response.json()
-                        st.session_state.user.update(updated_user)
-                        st.session_state.edit_profile_mode = False
-                        st.success("✅ Profile updated successfully!")
-                        st.rerun()
-                    else:
-                        error_msg = response.json().get('detail', 'Update failed') if response else 'Update failed'
-                        st.error(f"❌ {error_msg}")
-            
-            if cancel_btn:
-                st.session_state.edit_profile_mode = False
-                st.rerun()
+    col1, col2, col3 = st.columns([1, 2, 1])
     
-    else:
-        # VIEW MODE - Professional Card Layout with All Details
+    with col2:
+        # Tabs for Upload/Paste
+        tab1, tab2 = st.tabs(["📤 Upload Document", "📝 Paste Text"])
         
-        # Profile Header with Avatar
-        st.markdown(f"""
-        <div style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    padding: 2.5rem; border-radius: 20px; margin-bottom: 2rem; color: white;
-                    box-shadow: 0 10px 40px rgba(102,126,234,0.3);'>
-            <div style='display: flex; align-items: center;'>
-                <div style='width: 120px; height: 120px; background: rgba(255,255,255,0.2); 
-                            border-radius: 50%; display: flex; align-items: center; justify-content: center; 
-                            font-size: 4rem; margin-right: 2rem; border: 4px solid rgba(255,255,255,0.3);'>👤</div>
-                <div>
-                    <h1 style='margin: 0; color: white; font-size: 2.2rem;'>{user.get('full_name', 'User')}</h1>
-                    <p style='margin: 0.5rem 0; color: rgba(255,255,255,0.9); font-size: 1.1rem;'>
-                        {user.get('occupation', 'N/A')} • {user.get('city', 'N/A')}
-                    </p>
-                    <span style='background: rgba(255,255,255,0.2); color: white; 
-                                padding: 0.4rem 1.2rem; border-radius: 20px; font-size: 0.9rem; 
-                                border: 1px solid rgba(255,255,255,0.3);'>
-                        🔑 {user.get('role', 'user').title()} Account
-                    </span>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Edit Button
-        if st.button("✏️ Edit Profile", type="primary"):
-            st.session_state.edit_profile_mode = True
-            st.rerun()
-        
-        st.markdown("<br>", unsafe_allow_html=True)
-        
-        # Personal Information Card
-        st.markdown(f"""
-        <div style='background: white; padding: 2rem; border-radius: 16px; 
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: 1px solid #E5E7EB; margin-bottom: 1.5rem;'>
-            <h3 style='margin: 0 0 1.5rem; color: #1F2937; border-bottom: 2px solid #E5E7EB; padding-bottom: 0.8rem;'>
-                👤 Personal Information
-            </h3>
-            <div style='display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem;'>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>Full Name</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('full_name', 'N/A')}</p>
-                </div>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>Username</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>@{user.get('username', 'N/A')}</p>
-                </div>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>Age</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('age', 'N/A')} years old</p>
-                </div>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>City</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('city', 'N/A')}</p>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Contact Information Card
-        st.markdown(f"""
-        <div style='background: white; padding: 2rem; border-radius: 16px; 
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: 1px solid #E5E7EB; margin-bottom: 1.5rem;'>
-            <h3 style='margin: 0 0 1.5rem; color: #1F2937; border-bottom: 2px solid #E5E7EB; padding-bottom: 0.8rem;'>
-                📞 Contact Information
-            </h3>
-            <div style='display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem;'>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>📧 Email Address</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('email', 'N/A')}</p>
-                </div>
-                <div>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>📱 Phone Number</p>
-                    <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('phone', 'N/A')}</p>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Work Information Card
-        st.markdown(f"""
-        <div style='background: white; padding: 2rem; border-radius: 16px; 
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: 1px solid #E5E7EB; margin-bottom: 1.5rem;'>
-            <h3 style='margin: 0 0 1.5rem; color: #1F2937; border-bottom: 2px solid #E5E7EB; padding-bottom: 0.8rem;'>
-                💼 Work Information
-            </h3>
-            <div>
-                <p style='color: #6B7280; margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;'>Occupation / Profession</p>
-                <p style='color: #1F2937; margin: 0.3rem 0 0; font-size: 1.1rem; font-weight: 600;'>{user.get('occupation', 'N/A')}</p>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Account Statistics
-        response = make_request("GET", "/api/books/")
-        books_count = len(response.json()) if response and response.status_code == 200 else 0
-        
-        st.markdown(f"""
-        <div style='background: white; padding: 2rem; border-radius: 16px; 
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: 1px solid #E5E7EB;'>
-            <h3 style='margin: 0 0 1.5rem; color: #1F2937; border-bottom: 2px solid #E5E7EB; padding-bottom: 0.8rem;'>
-                📊 Account Statistics
-            </h3>
-            <div style='display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem;'>
-                <div style='text-align: center; padding: 1.2rem; background: linear-gradient(135deg, #EEF2FF 0%, #E0E7FF 100%); border-radius: 12px;'>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.8rem;'>Total Books</p>
-                    <p style='color: #4F46E5; margin: 0.5rem 0 0; font-size: 2rem; font-weight: 700;'>{books_count}</p>
-                </div>
-                <div style='text-align: center; padding: 1.2rem; background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%); border-radius: 12px;'>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.8rem;'>Account Status</p>
-                    <p style='color: #10B981; margin: 0.5rem 0 0; font-size: 1.2rem; font-weight: 600;'>✅ Active</p>
-                </div>
-                <div style='text-align: center; padding: 1.2rem; background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%); border-radius: 12px;'>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.8rem;'>Account Type</p>
-                    <p style='color: #D97706; margin: 0.5rem 0 0; font-size: 1.2rem; font-weight: 600;'>{user.get('role', 'user').title()}</p>
-                </div>
-                <div style='text-align: center; padding: 1.2rem; background: linear-gradient(135deg, #FCE7F3 0%, #FBCFE8 100%); border-radius: 12px;'>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.8rem;'>Member Since</p>
-                    <p style='color: #DB2777; margin: 0.5rem 0 0; font-size: 1rem; font-weight: 600;'>{user.get('created_at', 'N/A')[:10] if user.get('created_at') else 'N/A'}</p>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-
-def my_books_tab():
-    """Display user's books"""
-    st.header("📚 My Books Library")
-    
-    # Welcome section with card-like styling
-    st.markdown(f"""
-    <div style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                padding: 20px; border-radius: 10px; margin-bottom: 20px; color: white;'>
-        <h3 style='margin: 0; color: white;'>👋 Welcome, {st.session_state.user.get('full_name', st.session_state.user.get('username', 'User'))}!</h3>
-        <p style='margin: 5px 0 0 0; color: white;'>Manage and view all your uploaded books</p>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    response = make_request("GET", "/api/books/")
-    
-    if response and response.status_code == 200:
-        books = response.json()
-        
-        if not books:
-            st.info("📭 No books uploaded yet. Go to 'Upload Book' to add your first book!")
-            st.markdown("""
-            ### Getting Started:
-            1. Click on **'Upload Book'** in the sidebar
-            2. Choose to upload a file or paste text
-            3. Your books will appear here
-            """)
-        else:
-            # Stats card - simplified
-            st.markdown(f"""
-            <div style='background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); 
-                        display: flex; justify-content: center; margin-bottom: 1.5rem;'>
-                <div style='text-align: center;'>
-                    <p style='color: #6B7280; margin: 0; font-size: 0.9rem;'>Total Books</p>
-                    <p style='color: #4F46E5; margin: 0; font-size: 2.5rem; font-weight: 700;'>{len(books)}</p>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+        with tab1:
+            st.markdown("<div style='padding: 1rem 0;'></div>", unsafe_allow_html=True)
+            uploaded_file = st.file_uploader(
+                "Drop your file here or click to browse",
+                type=['txt', 'pdf'],
+                help="Supports TXT and PDF files"
+            )
             
-            # Display books as clean cards
-            for idx, book in enumerate(books, 1):
-                with st.container():
-                    st.markdown(f"""
-                    <div style='background: white; padding: 1.5rem; border-radius: 12px; 
-                                box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid #E5E7EB;
-                                margin-bottom: 1rem;'>
-                        <div style='display: flex; justify-content: space-between; align-items: center;'>
-                            <div>
-                                <h3 style='margin: 0; color: #1F2937;'>📖 {book['title']}</h3>
-                                <p style='margin: 0.3rem 0 0; color: #6B7280; font-size: 0.9rem;'>
-                                    📅 {book.get('upload_date', 'N/A')[:10] if book.get('upload_date') else 'N/A'} • 
-                                    💾 {(book.get('file_type', 'text') or 'text').upper()}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    # Action buttons in a row
-                    col1, col2, col3 = st.columns(3)
-                    
-                    with col1:
-                        if st.button("🤖 Summarize", key=f"sum_{book['id']}", use_container_width=True, type="primary"):
-                            st.warning("⚠️ Summarizer coming soon!")
-                    
-                    with col2:
-                        if st.button("👁️ View", key=f"view_{book['id']}", use_container_width=True):
-                            # Show content preview
-                            content_response = make_request("GET", f"/api/books/{book['id']}/content")
-                            if content_response and content_response.status_code == 200:
-                                content_data = content_response.json()
-                                raw_text = content_data.get('raw_text', '')
-                                word_count = content_data.get('word_count', 0)
-                                st.info(f"📊 **{word_count:,}** words")
-                                preview_text = raw_text[:800] + "..." if len(raw_text) > 800 else raw_text
-                                st.text_area("Content", preview_text, height=200, disabled=True, key=f"content_{book['id']}")
-                    
-                    with col3:
-                        if st.button("🗑️ Delete", key=f"del_{book['id']}", use_container_width=True):
-                            del_response = make_request("DELETE", f"/api/books/{book['id']}")
-                            if del_response and del_response.status_code == 204:
-                                st.markdown("<div style='background: #D1FAE5; padding: 0.5rem; border-radius: 8px;'><span style='color: #065F46;'>✅ Deleted!</span></div>", unsafe_allow_html=True)
-                                st.rerun()
-                            else:
-                                    st.error("❌ Failed to delete book")
-    else:
-        st.error("❌ Failed to load books. Please refresh the page.")
-
-
-def upload_tab():
-    """Upload a new book"""
-    st.header("📤 Upload Book")
-    
-    # Method selection with tabs
-    tab1, tab2 = st.tabs(["📁 Upload File", "📝 Paste Text"])
-    
-    # FILE UPLOAD TAB
-    with tab1:
-        st.markdown("""
-        ### Upload a PDF or Text File
-        Upload your book files directly from your computer.
-        """)
-        
-        uploaded_file = st.file_uploader(
-            "Select a file to upload", 
-            type=['txt', 'pdf'],
-            help="Upload a text or PDF file (max 50MB)"
-        )
-        
-        if uploaded_file:
-            st.success(f"✅ File selected: **{uploaded_file.name}** ({uploaded_file.size / 1024:.2f} KB)")
-            
-            # Optional metadata
-            with st.expander("⚙️ Optional: Add Book Details"):
-                col1, col2 = st.columns(2)
-                with col1:
-                    title = st.text_input("Book Title", value=uploaded_file.name.rsplit('.', 1)[0])
-                    author = st.text_input("Author Name", placeholder="e.g., John Doe")
-                with col2:
-                    chapter = st.text_input("Chapter", placeholder="e.g., Chapter 1")
-                    tags = st.text_input("Tags (comma separated)", placeholder="e.g., fiction, adventure")
-            
-            col_upload, col_summarize = st.columns(2)
-            
-            with col_upload:
-                if st.button("🚀 Upload Book", use_container_width=True, type="primary"):
-                    with st.spinner("🔄 Uploading..."):
-                        files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
+            if uploaded_file:
+                st.success(f"✅ File uploaded: {uploaded_file.name}")
+                
+                # Summary length slider
+                st.markdown("<div style='margin-top: 2rem;'></div>", unsafe_allow_html=True)
+                summary_length = st.select_slider(
+                    "Summary Length",
+                    options=["Short", "Medium", "Long"],
+                    value="Medium"
+                )
+                
+                if st.button("✨ Summarize", key="summarize_upload", use_container_width=True, type="primary"):
+                    with st.spinner("Uploading and processing..."):
+                        # First upload the file
+                        files = {"file": (uploaded_file.name, uploaded_file.getvalue())}
                         params = {
-                            "title": title if 'title' in locals() else uploaded_file.name.rsplit('.', 1)[0],
-                            "author": author if 'author' in locals() and author else None,
-                            "chapter": chapter if 'chapter' in locals() and chapter else None,
-                            "tags": tags if 'tags' in locals() and tags else None
+                            "title": uploaded_file.name.rsplit('.', 1)[0],
+                            "summary_length": summary_length.lower()
                         }
                         
-                        response = make_request(
+                        upload_response = make_request(
                             "POST",
                             "/api/books/upload",
                             files=files,
                             params=params
                         )
                         
-                        if response and response.status_code == 201:
-                            st.markdown("<div style='background: #D1FAE5; padding: 1rem; border-radius: 8px; border-left: 4px solid #10B981;'><span style='color: #065F46; font-weight: 600;'>✅ Book uploaded successfully!</span></div>", unsafe_allow_html=True)
+                        if upload_response and upload_response.status_code == 201:
+                            book_data = upload_response.json()
+                            book_id = book_data.get('book_id')
+                            
+                            # Now summarize
+                            with st.spinner("Generating summary..."):
+                                payload = {
+                                    "book_id": book_id,
+                                    "model_type": "simple",
+                                    "model_name": "simple",
+                                    "summary_length_preset": summary_length.lower(),
+                                    "style": "paragraph",
+                                    "chunk_size": 1000,
+                                    "chunk_overlap": 50
+                                }
+                                
+                                summary_response = make_request("POST", "/api/books/summarize/advanced", json=payload)
+                                
+                                if summary_response and summary_response.status_code == 200:
+                                    st.session_state.summary_result = summary_response.json()
+                                    st.session_state.dashboard_tab = 'result'
+                                    st.rerun()
+                                else:
+                                    st.error("Failed to generate summary")
                         else:
-                            error_msg = response.json().get('detail', 'Upload failed') if response else 'Upload failed'
-                            st.error(f"❌ {error_msg}")
+                            st.error("Failed to upload file")
+        
+        with tab2:
+            st.markdown("<div style='padding: 1rem 0;'></div>", unsafe_allow_html=True)
             
-            with col_summarize:
-                if st.button("🤖 Summarize", use_container_width=True, type="secondary"):
-                    with st.spinner("🔄 Generating summary..."):
-                        st.warning("⚠️ Summarizer feature coming soon!")
-    
-    # TEXT PASTE TAB
-    with tab2:
-        st.markdown("""
-        ### Paste Your Book Content
-        Copy and paste your book content directly into the text area below.
-        """)
-        
-        paste_title = st.text_input("📚 Book Title *", placeholder="Enter book title", key="paste_title_input")
-        
-        paste_content = st.text_area(
-            "📝 Paste Book Content Here *",
-            height=350,
-            placeholder="Paste your book content here...\n\nYou can paste text from any source.",
-            help="Paste the full text content of your book",
-            key="paste_content_input"
-        )
-        
-        # Show character count
-        if paste_content:
-            char_count = len(paste_content)
-            word_count = len(paste_content.split())
-            st.info(f"📊 **Characters:** {char_count:,} | **Words:** {word_count:,}")
-        
-        # Action buttons
-        col1, col2 = st.columns(2)
-        
-        with col1:
-            if st.button("🚀 Upload Book", use_container_width=True, type="primary", key="upload_paste_btn"):
-                if not paste_title or not paste_content:
-                    st.error("❌ Please fill in the title and content fields")
-                else:
-                    with st.spinner("🔄 Processing your book..."):
-                        response = make_request(
+            text_input = st.text_area(
+                "Enter your text here...",
+                height=250,
+                placeholder="Paste or type the text you want to summarize..."
+            )
+            
+            title = st.text_input("Document Title (optional)", placeholder="My Document")
+            
+            # Summary length slider
+            st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+            summary_length = st.select_slider(
+                "Summary Length",
+                options=["Short", "Medium", "Long"],
+                value="Medium",
+                key="paste_length"
+            )
+            
+            if st.button("✨ Summarize", key="summarize_paste", use_container_width=True, type="primary"):
+                if text_input.strip():
+                    with st.spinner("Processing..."):
+                        # Create book from pasted text
+                        create_response = make_request(
                             "POST",
                             "/api/books/",
                             json={
-                                "title": paste_title,
-                                "author": None,
-                                "chapter": None,
-                                "content": paste_content,
-                                "tags": []
+                                "title": title or "Pasted Text",
+                                "content": text_input,
+                                "summary_length": summary_length.lower(),
+                                "summary_format": "paragraphs"
                             }
                         )
                         
-                        if response and response.status_code == 201:
-                            st.markdown("<div style='background: #D1FAE5; padding: 1rem; border-radius: 8px; border-left: 4px solid #10B981;'><span style='color: #065F46; font-weight: 600;'>✅ Book created successfully!</span></div>", unsafe_allow_html=True)
+                        if create_response and create_response.status_code == 201:
+                            book_data = create_response.json()
+                            book_id = book_data.get('id')
+                            
+                            # Now summarize
+                            with st.spinner("Generating summary..."):
+                                payload = {
+                                    "book_id": book_id,
+                                    "model_type": "simple",
+                                    "model_name": "simple",
+                                    "summary_length_preset": summary_length.lower(),
+                                    "style": "paragraph",
+                                    "chunk_size": 1000,
+                                    "chunk_overlap": 50
+                                }
+                                
+                                summary_response = make_request("POST", "/api/books/summarize/advanced", json=payload)
+                                
+                                if summary_response and summary_response.status_code == 200:
+                                    st.session_state.summary_result = summary_response.json()
+                                    st.session_state.dashboard_tab = 'result'
+                                    st.rerun()
+                                else:
+                                    st.error("Failed to generate summary")
                         else:
-                            error_msg = response.json().get('detail', 'Upload failed') if response else 'Upload failed'
-                            st.error(f"❌ {error_msg}")
-        
-        with col2:
-            if st.button("🤖 Summarize Text", use_container_width=True, type="secondary", key="summarize_paste_btn"):
-                if not paste_content:
-                    st.warning("⚠️ Please paste some content first")
+                            st.error("Failed to create document")
                 else:
-                    with st.spinner("🔄 Generating summary..."):
-                        st.warning("⚠️ Summarizer feature is not working right now. Coming soon!")
-
-
-def search_tab():
-    """Search books"""
-    st.header("🔍 Search Books")
+                    st.warning("Please enter some text to summarize")
     
-    col1, col2 = st.columns([3, 1])
+    # Show result if available
+    if st.session_state.get('dashboard_tab') == 'result' and st.session_state.summary_result:
+        show_summary_result()
+
+def show_summary_result():
+    """Display summary result with Dynamic Adjustment"""
+    result = st.session_state.summary_result
+    
+    st.markdown("<h2 style='color: #1E293B; margin-bottom: 2rem;'>Summary Result</h2>", unsafe_allow_html=True)
+    
+    # Metadata/Stats Row
+    stats = result.get('statistics', {})
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("Original Words", f"{stats.get('original_length', 0):,}")
+    with col2:
+        st.metric("Summary Words", f"{stats.get('summary_length', 0):,}")
+    with col3:
+        ratio = stats.get('compression_ratio', 1) or 1
+        st.metric("Compression", f"{ratio:.1f}x")
+    with col4:
+        st.metric("Chunks", f"{result.get('metadata', {}).get('num_chunks', 1)}")
+
+    st.markdown("---")
+
+    # Main Content Area
+    c1, c2 = st.columns([2, 1])
+    
+    with c1:
+        st.subheader("Generated Summary")
+        summary_text = result.get('final_summary', 'No summary available')
+        st.markdown(f'<div class="summary-box">{summary_text}</div>', unsafe_allow_html=True)
+        
+    with c2:
+        st.subheader("Controls")
+        st.markdown('<div class="css-card">', unsafe_allow_html=True)
+        
+        # Dynamic Slider
+        st.markdown("**Adjust Summary**")
+        
+        # Style selector
+        new_style = st.selectbox("Style", ["paragraph", "bullets", "numbered"], index=0, key="resum_style")
+        
+        # Length/Size selector
+        # Note: We pass this but our backend logic for 'recombine' might need to respect it if we implement filtering
+        # Current backend uses it for full summarization. For recombination we can try to filter sentences again? 
+        # Actually, let's just pass it in payload if backend supports it or just keep style for now as requested.
+        # User explicitly asked for "size and style".
+        new_size = st.select_slider("Size", options=["Short", "Medium", "Long"], value="Medium", key="resum_size")
+        
+        # Hardcoded method
+        combine_method = "summarize_again"
+        
+        if st.button("🔄 Update Summary", key="btn_resummarize", use_container_width=True):
+            with st.spinner("Updating..."):
+                payload = {
+                    "book_id": result.get('book_id'),
+                    "style": new_style,
+                    "combine_method": combine_method,
+                    # Pass size as preset
+                    "summary_length_preset": new_size.lower(),
+                    # Fallback values
+                    "model_type": "simple",
+                    "model_name": "simple"
+                }
+                
+                # Check if we have chunk_summaries in result, otherwise we might fail if we rely only on DB
+                # But our endpoint relies on DB.
+                
+                resp = make_request("POST", "/api/books/resummarize", json=payload)
+                if resp and resp.status_code == 200:
+                    st.session_state.summary_result = resp.json()
+                    st.success("Updated!")
+                    st.rerun()
+                else:
+                    st.error("Update failed. Run full summary first.")
+                    
+        st.markdown("---")
+        
+        # Actions
+        if st.button("📋 Copy to Clipboard", use_container_width=True):
+            st.code(summary_text, language=None)
+            st.success("Copied!")
+            
+        st.download_button(
+            "⬇️ Download .txt",
+            summary_text,
+            file_name="summary.txt",
+            mime="text/plain",
+            use_container_width=True
+        )
+        
+        st.markdown("---")
+        if st.button("✨ New Summary", use_container_width=True):
+            st.session_state.summary_result = None
+            st.session_state.dashboard_tab = 'summarize'
+            st.rerun()
+            
+        st.markdown('</div>', unsafe_allow_html=True)
+
+# ============ DOCUMENTS TAB ============
+def documents_tab():
+    """My documents list"""
+    st.markdown("<h2 style='color: #1E293B; margin: 1rem 0;'>📚 My Documents</h2>", unsafe_allow_html=True)
+    
+    # Fetch documents
+    response = make_request("GET", "/api/books/")
+    
+    if response and response.status_code == 200:
+        books = response.json()
+        
+        if books:
+            for book in books:
+                with st.container():
+                    col1, col2, col3 = st.columns([3, 1, 1])
+                    
+                    with col1:
+                        st.markdown(f"""
+                        <div style='padding: 1rem; background: white; border-radius: 8px; margin-bottom: 0.5rem;'>
+                            <div style='font-weight: 600; color: #1E293B;'>{book.get('title', 'Untitled')}</div>
+                            <div style='font-size: 0.875rem; color: #64748B;'>
+                                {book.get('author', 'Unknown')} • {book.get('processing_status', 'pending')}
+                            </div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                    
+                    with col2:
+                        if st.button("📖 View", key=f"view_{book['id']}", use_container_width=True):
+                            # Summarize if not done
+                            payload = {
+                                "book_id": book['id'],
+                                "model_type": "simple",
+                                "model_name": "simple",
+                                "summary_length_preset": "medium",
+                                "style": "paragraph",
+                                "chunk_size": 1000,
+                                "chunk_overlap": 50
+                            }
+                            summary_response = make_request("POST", "/api/books/summarize/advanced", json=payload)
+                            if summary_response and summary_response.status_code == 200:
+                                st.session_state.summary_result = summary_response.json()
+                                st.session_state.dashboard_tab = 'result'
+                                st.rerun()
+                    
+                    with col3:
+                        if st.button("🗑️ Delete", key=f"del_{book['id']}", use_container_width=True):
+                            del_response = make_request("DELETE", f"/api/books/{book['id']}")
+                            if del_response and del_response.status_code == 204:
+                                st.success("Deleted!")
+                                st.rerun()
+        else:
+            st.info("No documents yet. Upload or paste some text to get started!")
+    else:
+        st.error("Failed to load documents")
+
+# ============ PROFILE TAB ============
+def profile_tab():
+    """User profile"""
+    st.markdown("<h2 style='color: #1E293B; margin: 1rem 0;'>👤 My Profile</h2>", unsafe_allow_html=True)
+    
+    user = st.session_state.user or {}
+    
+    col1, col2 = st.columns([1, 2])
     
     with col1:
-        search_query = st.text_input("Search", placeholder="Search by title or author...")
+        initial = (user.get('full_name') or 'U')
+        first_char = initial[0].upper() if initial else 'U'
+        st.markdown(f"""
+        <div style='text-align: center; padding: 2rem; background: white; border-radius: 12px;'>
+            <div style='width: 100px; height: 100px; border-radius: 50%; background: linear-gradient(135deg, #2563EB 0%, #7C3AED 100%); 
+                        display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem; font-size: 2.5rem; color: white;'>
+                {first_char}
+            </div>
+            <h3 style='color: #1E293B; margin-bottom: 0.5rem;'>{user.get('full_name', 'User')}</h3>
+            <p style='color: #64748B;'>@{user.get('username', 'user')}</p>
+            <span style='background: {"#DCFCE7" if user.get("is_active") else "#FEF3C7"}; 
+                         color: {"#166534" if user.get("is_active") else "#92400E"}; 
+                         padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.875rem;'>
+                {"Active" if user.get("is_active") else "Inactive"}
+            </span>
+        </div>
+        """, unsafe_allow_html=True)
     
     with col2:
-        search_btn = st.button("🔍 Search", use_container_width=True)
-    
-    if search_query or search_btn:
-        response = make_request("GET", f"/api/books/search?query={search_query}")
-        
-        if response and response.status_code == 200:
-            books = response.json()
-            
-            if not books:
-                st.info("No books found matching your search.")
-            else:
-                st.write(f"Found {len(books)} book(s)")
-                
-                for book in books:
-                    with st.expander(f"📖 {book['title']} - {book.get('author', 'Unknown')}"):
-                        st.write(f"**Author:** {book.get('author', 'Unknown')}")
-                        st.write(f"**Chapter:** {book.get('chapter', 'N/A')}")
-                        st.write(f"**File:** {book.get('file_name', 'N/A')}")
+        st.markdown("<div style='background: white; padding: 2rem; border-radius: 12px;'>", unsafe_allow_html=True)
 
+        # Display non-editable account fields
+        st.text_input("Username", value=user.get('username', ''), disabled=True)
+        st.text_input("Email", value=user.get('email', ''), disabled=True)
+        st.text_input("Role", value=user.get('role', 'user').title(), disabled=True)
 
-def admin_panel():
-    """Admin panel to manage users"""
-    st.header("👥 Admin Panel - User Management")
-    
-    # Header with gradient
+        st.markdown("<hr style='margin: 1rem 0;'>", unsafe_allow_html=True)
+
+        # Editable profile fields (allowed by backend)
+        with st.form("profile_form"):
+            full_name = st.text_input("Full Name", value=user.get('full_name', '') or '')
+            city = st.text_input("City", value=user.get('city', '') or '')
+            phone = st.text_input("Phone", value=user.get('phone', '') or '')
+            pincode = st.text_input("Pincode", value=user.get('pincode', '') or '')
+
+            col_submit, col_cancel = st.columns([1, 1])
+            with col_submit:
+                save = st.form_submit_button("Save Changes", use_container_width=True, type="primary")
+            with col_cancel:
+                cancel = st.form_submit_button("Cancel", use_container_width=True)
+
+            if cancel:
+                st.session_state.dashboard_tab = 'profile'
+                st.rerun()
+
+            if save:
+                # Build payload with allowed fields
+                payload = {
+                    "full_name": full_name,
+                    "city": city,
+                    "phone": phone,
+                    "pincode": pincode
+                }
+
+                user_id = user.get('id')
+                if not user_id:
+                    st.error("Unable to determine user id. Please re-login.")
+                else:
+                    resp = make_request("PUT", f"/api/users/{user_id}/profile", json=payload)
+                    if resp and resp.status_code == 200:
+                        st.success("Profile updated")
+                        # Update session user with returned data
+                        st.session_state.user = resp.json()
+                        st.rerun()
+                    elif resp:
+                        err = resp.json().get('detail', 'Failed to update profile')
+                        st.error(err)
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+# ============ ADMIN TAB ============
+def admin_tab():
+    """Admin dashboard"""
     st.markdown("""
-    <div style='background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); 
-                padding: 20px; border-radius: 10px; margin-bottom: 20px; color: white;'>
-        <h3 style='margin: 0; color: white;'>🔐 Administrator Dashboard</h3>
-        <p style='margin: 5px 0 0 0; color: white;'>Manage users, roles, and access</p>
+    <div style='display: flex; align-items: center; gap: 0.75rem; margin-bottom: 2rem;'>
+        <span style='font-size: 1.5rem;'>⚙️</span>
+        <span style='font-size: 1.75rem; font-weight: 700; color: #1E293B;'>Admin Dashboard</span>
     </div>
     """, unsafe_allow_html=True)
     
-    response = make_request("GET", "/api/admin/users")
+    # Stats cards - only show totals we want (exclude admin users from total)
+    col1, col2 = st.columns(2)
+
+    # Fetch stats (admin endpoint)
+    users_response = make_request("GET", "/api/admin/users")
+    books_response = make_request("GET", "/api/books/")
+
+    # Filter out admin users from counts and listing
+    users_list_all = users_response.json() if users_response and users_response.status_code == 200 else []
+    non_admin_users = [u for u in users_list_all if u.get('role') != 'admin']
+
+    users_count = len(non_admin_users)
+    books_count = len(books_response.json()) if books_response and books_response.status_code == 200 else 0
+
+    with col1:
+        st.markdown(f"""
+        <div style='background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); padding: 1.5rem; border-radius: 12px; color: white;'>
+            <div style='font-size: 2.5rem; font-weight: 700;'>{users_count}</div>
+            <div style='font-size: 0.875rem; opacity: 0.9;'>Total Users (excluding admins)</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with col2:
+        st.markdown(f"""
+        <div style='background: linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%); padding: 1.5rem; border-radius: 12px; color: white;'>
+            <div style='font-size: 2.5rem; font-weight: 700;'>{books_count}</div>
+            <div style='font-size: 0.875rem; opacity: 0.9;'>Documents Uploaded</div>
+        </div>
+        """, unsafe_allow_html=True)
     
-    if response and response.status_code == 200:
-        all_users = response.json()
-        
-        # Separate admins and regular users
-        admins = [u for u in all_users if u.get('role') == 'admin']
-        regular_users = [u for u in all_users if u.get('role') != 'admin']
-        
-        # Statistics - only count regular users
-        col1, col2 = st.columns(2)
-        with col1:
-            st.metric("👥 Total Users", len(regular_users))
-        with col2:
-            total_books = sum(len(u.get('books', [])) for u in regular_users)
-            st.metric("📚 Total Books", total_books)
-        
-        st.divider()
-        
-        # ADMINS SECTION
-        st.subheader(f"🔑 Administrators ({len(admins)})")
-        
-        if not admins:
-            st.info("No administrators found")
-        else:
-            for admin in admins:
-                is_current_user = admin['id'] == st.session_state.user.get('id')
-                with st.expander(f"🔑 {admin['username']} {'(You)' if is_current_user else ''} - ADMIN", expanded=False):
-                    col_info, col_actions = st.columns([3, 1])
-                    
-                    with col_info:
-                        st.markdown("#### 📋 Admin Details")
-                        
-                        detail_col1, detail_col2 = st.columns(2)
-                        with detail_col1:
-                            st.write(f"**🆔 User ID:** {admin['id']}")
-                            st.write(f"**👤 Username:** {admin['username']}")
-                            st.write(f"**📧 Email:** {admin['email']}")
-                            st.write(f"**📛 Full Name:** {admin.get('full_name', 'N/A')}")
-                        
-                        with detail_col2:
-                            st.write(f"**🔑 Role:** {admin.get('role', 'admin').upper()}")
-                            st.write(f"**✅ Status:** {'Active' if admin.get('is_active', True) else 'Inactive'}")
-                            st.write(f"**📅 Created:** {admin.get('created_at', 'N/A')[:10] if admin.get('created_at') else 'N/A'}")
-                            st.write(f"**📚 Books:** {len(admin.get('books', []))} book(s)")
-                    
-                    with col_actions:
-                        st.markdown("#### ⚙️ Actions")
-                        
-                        if not is_current_user:
-                            if st.button("👤 Demote to User", key=f"demote_{admin['id']}", use_container_width=True, type="secondary"):
-                                role_response = make_request("PUT", f"/api/admin/users/{admin['id']}/role?role=user")
-                                if role_response and role_response.status_code == 200:
-                                    st.success(f"Demoted {admin['username']} to user!")
-                                    st.rerun()
-                                else:
-                                    st.error("Failed to change role")
-                        else:
-                            st.info("👤 Current Admin")
-        
-        st.divider()
-        
-        # REGULAR USERS SECTION
-        st.subheader(f"👤 Regular Users ({len(regular_users)})")
-        
-        if not regular_users:
-            st.info("No regular users found")
-        else:
-            # Search filter
-            search_user = st.text_input("🔍 Search users by username or email", placeholder="Type to search...")
-            
-            # Filter users based on search
-            if search_user:
-                filtered_users = [u for u in regular_users if 
-                                search_user.lower() in u['username'].lower() or 
-                                search_user.lower() in u['email'].lower()]
-            else:
-                filtered_users = regular_users
-            
-            st.write(f"Showing {len(filtered_users)} user(s)")
-            
-            for user in filtered_users:
-                with st.expander(f"👤 {user['username']} - {user['email']}", expanded=False):
-                    col_info, col_actions = st.columns([3, 1])
-                    
-                    with col_info:
-                        st.markdown("#### 📋 User Details")
-                        
-                        detail_col1, detail_col2 = st.columns(2)
-                        with detail_col1:
-                            st.write(f"**🆔 User ID:** {user['id']}")
-                            st.write(f"**👤 Username:** {user['username']}")
-                            st.write(f"**📧 Email:** {user['email']}")
-                            st.write(f"**📛 Full Name:** {user.get('full_name', 'N/A')}")
-                        
-                        with detail_col2:
-                            st.write(f"**🔑 Role:** {user.get('role', 'user').upper()}")
-                            status = '✅ Active' if user.get('is_active', True) else '❌ Inactive'
-                            st.write(f"**Status:** {status}")
-                            st.write(f"**📅 Joined:** {user.get('created_at', 'N/A')[:10] if user.get('created_at') else 'N/A'}")
-                            updated = user.get('updated_at', 'N/A')[:10] if user.get('updated_at') else 'N/A'
-                            st.write(f"**🔄 Last Updated:** {updated}")
-                        
-                        st.markdown("---")
-                        
-                        # User's books
-                        st.markdown("#### 📚 Uploaded Books")
-                        if user.get('books'):
-                            st.success(f"Total: {len(user['books'])} book(s)")
-                            for idx, book in enumerate(user['books'], 1):
-                                book_col1, book_col2 = st.columns([3, 1])
-                                with book_col1:
-                                    st.write(f"{idx}. **{book['title']}**")
-                                    st.write(f"   📄 {book.get('file_name', 'N/A')} | 📅 {book.get('upload_date', 'N/A')[:10] if book.get('upload_date') else 'N/A'}")
-                                with book_col2:
-                                    st.write(f"🔄 {book.get('processing_status', 'pending')}")
-                        else:
-                            st.info("📭 No books uploaded")
-                    
-                    with col_actions:
-                        st.markdown("#### ⚙️ Actions")
-                        
-                        # Promote to Admin
-                        if st.button("🔑 Make Admin", key=f"promote_{user['id']}", use_container_width=True, type="primary"):
-                            role_response = make_request("PUT", f"/api/admin/users/{user['id']}/role?role=admin")
-                            if role_response and role_response.status_code == 200:
-                                st.success(f"Promoted {user['username']} to admin!")
+    st.markdown("<div style='margin-top: 2rem;'></div>", unsafe_allow_html=True)
+    
+    # Users table + activity
+    st.markdown("<h3 style='color: #1E293B; margin-bottom: 1rem;'>Manage Users</h3>", unsafe_allow_html=True)
+    if users_response and users_response.status_code == 200:
+        users = non_admin_users
+        # Simple header
+        head_c1, head_c2, head_c3, head_c4 = st.columns([3, 3, 1, 1])
+        with head_c1:
+            st.markdown("**Full Name**")
+        with head_c2:
+            st.markdown("**Email**")
+        with head_c3:
+            st.markdown("**Status**")
+        with head_c4:
+            st.markdown("**Actions**")
+
+        for user in users:
+            # Show an expandable card with all user details
+            user_title = f"{user.get('full_name','N/A')} (@{user.get('username','')})"
+            with st.expander(user_title, expanded=False):
+                # Left column: basic info; Right column: contact & meta
+                left, right = st.columns([2, 3])
+                with left:
+                    st.markdown(f"**Full Name:** {user.get('full_name','N/A')}")
+                    st.markdown(f"**Username:** @{user.get('username','')}")
+                    st.markdown(f"**Email:** {user.get('email','N/A')}")
+                    st.markdown(f"**Role:** {user.get('role', 'user').title()}")
+                    st.markdown(f"**Status:** {'Active' if user.get('is_active') else 'Inactive'}")
+                with right:
+                    st.markdown(f"**City:** {user.get('city','') or 'N/A'}")
+                    st.markdown(f"**Phone:** {user.get('phone','') or 'N/A'}")
+                    st.markdown(f"**Pincode:** {user.get('pincode','') or 'N/A'}")
+                    st.markdown(f"**User ID:** {user.get('id')}")
+
+                # Actions row
+                act1, act2 = st.columns([1, 1])
+                with act1:
+                    if st.button("View Activity", key=f"view_user_{user.get('id')}"):
+                        st.session_state.admin_view_user_id = user.get('id')
+                        st.session_state.admin_users_cache = users
+                        st.rerun()
+                with act2:
+                    col_edit, col_delete = st.columns([1,1])
+                    with col_edit:
+                        if st.button("Edit", key=f"edit_user_{user.get('id')}"):
+                            st.session_state.admin_edit_user_id = user.get('id')
+                            # cache original data to prefill
+                            st.session_state.admin_edit_user_data = user.copy()
+                            st.session_state.admin_users_cache = users
+                            st.rerun()
+                    with col_delete:
+                        if st.button("Delete", key=f"delete_user_{user.get('id')}"):
+                            # Call admin delete endpoint
+                            resp = make_request("DELETE", f"/api/admin/users/{user.get('id')}")
+                            if resp is None:
+                                st.error("Failed to contact server")
+                            elif resp.status_code == 204:
+                                st.success("User deleted")
+                                # Refresh page
+                                st.session_state.admin_users_cache = None
                                 st.rerun()
                             else:
-                                st.error("Failed to promote user")
-                        
-                        st.write("")
-                        
-                        # Toggle Active/Inactive (placeholder - would need backend endpoint)
-                        current_status = user.get('is_active', True)
-                        status_btn_label = "🚫 Deactivate" if current_status else "✅ Activate"
-                        if st.button(status_btn_label, key=f"status_{user['id']}", use_container_width=True):
-                            st.warning("⚠️ User status toggle coming soon!")
-                        
-                        st.write("")
-                        
-                        # View User Details
-                        if st.button("📊 View Details", key=f"details_{user['id']}", use_container_width=True):
-                            st.info(f"Detailed view for {user['username']} - Coming soon!")
-                        
-                        st.write("")
-                        
-                        # Delete User (placeholder - dangerous operation)
-                        if st.button("🗑️ Delete User", key=f"delete_{user['id']}", use_container_width=True, type="secondary"):
-                            st.error("⚠️ User deletion requires confirmation. Feature coming soon!")
-    else:
-        st.error("❌ Failed to load users. Please check your admin permissions.")
+                                try:
+                                    err = resp.json().get('detail', resp.text)
+                                except Exception:
+                                    err = resp.text
+                                st.error(f"Failed to delete user: {err}")
 
+                # If admin clicked Edit for this user, show edit form
+                edit_id = st.session_state.get('admin_edit_user_id')
+                if edit_id == user.get('id'):
+                    edit_data = st.session_state.get('admin_edit_user_data', {})
+                    with st.form(f"admin_edit_form_{user.get('id')}"):
+                        e_full = st.text_input("Full Name", value=edit_data.get('full_name','') or '')
+                        e_username = st.text_input("Username", value=edit_data.get('username','') or '')
+                        e_email = st.text_input("Email", value=edit_data.get('email','') or '')
+                        e_city = st.text_input("City", value=edit_data.get('city','') or '')
+                        e_phone = st.text_input("Phone", value=edit_data.get('phone','') or '')
+                        e_pincode = st.text_input("Pincode", value=edit_data.get('pincode','') or '')
+                        e_active = st.checkbox("Active", value=bool(edit_data.get('is_active', True)))
+                        col_save, col_cancel = st.columns([1,1])
+                        with col_save:
+                            save = st.form_submit_button("Save")
+                        with col_cancel:
+                            cancel = st.form_submit_button("Cancel")
 
-# Main app logic
+                        if cancel:
+                            st.session_state.admin_edit_user_id = None
+                            st.session_state.admin_edit_user_data = None
+                            st.rerun()
+
+                        if save:
+                            payload = {
+                                "full_name": e_full,
+                                "username": e_username,
+                                "email": e_email,
+                                "city": e_city,
+                                "phone": e_phone,
+                                "pincode": e_pincode,
+                                "is_active": e_active
+                            }
+                            resp = make_request("PUT", f"/api/admin/users/{user.get('id')}", json=payload)
+                            if resp and resp.status_code == 200:
+                                st.success("User updated")
+                                # Update cache and clear edit state
+                                st.session_state.admin_edit_user_id = None
+                                st.session_state.admin_edit_user_data = None
+                                st.session_state.admin_users_cache = None
+                                st.rerun()
+                            elif resp:
+                                err = resp.json().get('detail', 'Failed to update')
+                                st.error(err)
+
+        # If an admin selected a user to view, show that user's books and summaries
+        view_id = st.session_state.get('admin_view_user_id')
+        if view_id:
+            users_list = st.session_state.get('admin_users_cache', users)
+            view_user = next((u for u in users_list if u.get('id') == view_id), None)
+            if view_user:
+                st.markdown("<hr style='margin: 1rem 0;'>", unsafe_allow_html=True)
+                st.markdown(f"<h4 style='color:#1E293B;'>Activity for: {view_user.get('full_name')} (@{view_user.get('username')})</h4>", unsafe_allow_html=True)
+
+                # Gather books and summaries
+                books = view_user.get('books', [])
+                if not books:
+                    st.info("This user has not uploaded any books yet.")
+                else:
+                    book_stats = []
+                    for b in books:
+                        b_id = b.get('id')
+                        book_detail_resp = make_request("GET", f"/api/books/{b_id}")
+                        if book_detail_resp and book_detail_resp.status_code == 200:
+                            bd = book_detail_resp.json()
+                            word_count = bd.get('word_count') or 0
+                            summary_text = bd.get('summary') or ''
+                            summary_words = len(summary_text.split()) if summary_text else 0
+                            compression = (word_count / summary_words) if summary_words > 0 else None
+                            book_stats.append({
+                                'id': b_id,
+                                'title': bd.get('title') or b.get('title'),
+                                'word_count': word_count,
+                                'summary_words': summary_words,
+                                'compression': compression,
+                                'summary': summary_text
+                            })
+
+                    # Show simple metrics
+                    total_books = len(book_stats)
+                    total_words = sum(bs['word_count'] for bs in book_stats)
+                    total_summary_words = sum(bs['summary_words'] for bs in book_stats)
+                    st.markdown(f"**Books:** {total_books} — **Total words:** {total_words:,} — **Summary words:** {total_summary_words:,}")
+
+                    # Chart: words per book
+                    chart_data = {bs['title'][:40]: bs['word_count'] for bs in book_stats}
+                    if chart_data:
+                        st.bar_chart(list(chart_data.values()))
+
+                    # List books & summaries
+                    for bs in book_stats:
+                        st.markdown(f"### {bs['title']}")
+                        st.markdown(f"- Words: {bs['word_count']:,} — Summary words: {bs['summary_words']:,} — Compression: {bs['compression']:.1f}x" if bs['compression'] else f"- Words: {bs['word_count']:,} — No summary yet")
+                        if bs['summary']:
+                            st.markdown(f"<div style='background:#F8FAFC; padding:0.75rem; border-radius:8px;'>{bs['summary']}</div>", unsafe_allow_html=True)
+                            st.download_button(f"Download summary_{bs['id']}", bs['summary'], file_name=f"summary_{bs['id']}.txt")
+                    
+                    if st.button("← Back to Users List"):
+                        st.session_state.admin_view_user_id = None
+                        st.session_state.admin_users_cache = None
+                        st.rerun()
+
+# ============ MAIN APP ROUTER ============
 def main():
-    if 'show_register' not in st.session_state:
-        st.session_state.show_register = False
-    
-    if not st.session_state.token:
-        if st.session_state.show_register:
+    """Main application router"""
+    # Check if logged in
+    if st.session_state.token and st.session_state.user:
+        # Check if showing result
+        if st.session_state.get('dashboard_tab') == 'result' and st.session_state.summary_result:
+            render_header(logged_in=True)
+            col_nav1, col_spacer, col_logout = st.columns([1, 5, 1])
+            with col_nav1:
+                if st.button("← Back to Dashboard"):
+                    st.session_state.dashboard_tab = 'summarize'
+                    st.session_state.summary_result = None
+                    st.rerun()
+            with col_logout:
+                if st.button("🚪 Logout"):
+                    logout()
+            show_summary_result()
+        else:
+            dashboard_page()
+    else:
+        # Not logged in - show appropriate page
+        page = st.session_state.get('page', 'landing')
+        
+        if page == 'landing':
+            landing_page()
+        elif page == 'login':
+            login_page()
+        elif page == 'register':
             register_page()
         else:
-            login_page()
-    else:
-        # Verify token and fetch user data if not present
-        if st.session_state.user is None:
-            user_response = make_request("GET", "/api/auth/me")
-            if user_response and user_response.status_code == 200:
-                st.session_state.user = user_response.json()
-            else:
-                # Token invalid, reset session
-                st.session_state.token = None
-                st.session_state.user = None
-                st.rerun()
-                return
-        
-        dashboard_page()
-
+            landing_page()
 
 if __name__ == "__main__":
     main()

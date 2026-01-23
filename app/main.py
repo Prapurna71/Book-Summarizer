@@ -1,9 +1,10 @@
-from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Request, Query
+from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Request, Query, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from typing import List, Optional
+import json
 from datetime import datetime
 from . import models, schemas, auth, deps, file_handler
 from .database import engine
@@ -93,6 +94,7 @@ def register(user: schemas.UserCreate, request: Request, db: Session = Depends(d
         age=user.age,
         city=user.city,
         phone=user.phone,
+        pincode=getattr(user, 'pincode', None),
         occupation=user.occupation,
         password_hash=hashed_password,
         role=user_role
@@ -523,7 +525,7 @@ def update_user_profile(
         )
     
     # Update allowed fields only
-    allowed_fields = ['full_name', 'age', 'city', 'phone', 'occupation']
+    allowed_fields = ['full_name', 'age', 'city', 'phone', 'occupation', 'pincode']
     for field in allowed_fields:
         if field in profile_data:
             setattr(db_user, field, profile_data[field])
@@ -634,6 +636,64 @@ def get_all_users(
     return result
 
 
+@app.put("/api/admin/users/{user_id}", response_model=schemas.User)
+def admin_update_user(
+    user_id: int,
+    update_data: dict,
+    request: Request,
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Admin can update user profile fields (admin only)"""
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # Prevent admins from modifying their own role or deleting themselves here
+    if db_user.id == current_user.id:
+        # Allow updating some non-sensitive fields but avoid role changes here
+        pass
+
+    # Allowed fields for admin to update
+    allowed = ["email", "username", "full_name", "age", "city", "phone", "pincode", "is_active"]
+    for field in allowed:
+        if field in update_data:
+            setattr(db_user, field, update_data[field])
+
+    db.commit()
+    db.refresh(db_user)
+
+    # Log admin update
+    log_access(db, current_user.id, "admin_update_user", request, "user", db_user.id)
+
+    return db_user
+
+
+@app.delete("/api/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def admin_delete_user(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(deps.get_db),
+    current_user: models.User = Depends(deps.require_admin)
+):
+    """Admin can delete a user (admin only). Prevent deleting self."""
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if db_user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own admin account")
+
+    # Log deletion
+    log_access(db, current_user.id, "admin_delete_user", request, "user", db_user.id)
+
+    # Deleting user will cascade to their books and related records
+    db.delete(db_user)
+    db.commit()
+
+    return None
+
+
 @app.get("/api/admin/logs", response_model=List[schemas.AccessLog])
 def get_access_logs(
     skip: int = Query(0, ge=0),
@@ -653,6 +713,9 @@ def get_access_logs(
     
     logs = query.order_by(models.AccessLog.timestamp.desc()).offset(skip).limit(limit).all()
     return logs
+
+
+# (Removed) Admin update endpoint — admins should not edit user profiles via API
 
 
 # ============ SETUP ENDPOINTS (Remove in production) ============
@@ -697,6 +760,316 @@ def make_user_admin_setup(username: str, db: Session = Depends(deps.get_db)):
             "email": user.email,
             "role": user.role
         }
+    }
+
+
+# ============ ENHANCED SUMMARIZATION ENDPOINTS ============
+
+@app.post("/api/books/summarize/advanced", response_model=schemas.SummarizationResponse)
+async def generate_advanced_summary(
+    request: schemas.SummarizationRequest,
+    background_tasks: BackgroundTasks,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """
+    Generate advanced summary with configurable options
+    Uses preprocessing, chunking, and orchestration pipeline
+    """
+    import time
+    from .orchestration import create_orchestrator
+    from .config import SummarizationSettings
+    
+    start_time = time.time()
+    
+    # Get book
+    book = db.query(models.Book).filter(models.Book.id == request.book_id).first()
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permission
+    if book.uploaded_by != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Not authorized to summarize this book")
+    
+    # Get book content
+    content = db.query(models.BookContent).filter(models.BookContent.book_id == book.id).first()
+    if not content or not content.raw_text:
+        raise HTTPException(status_code=400, detail="Book content not available")
+    
+    # Auto-detect model_type if model_name is 'simple'
+    model_type = request.model_type
+    model_name = request.model_name
+    if model_name.lower() == 'simple':
+        model_type = 'simple'
+    
+    # Create orchestrator config
+    config_dict = {
+        'model_type': model_type,
+        'model_name': model_name,
+        'summary_length': request.custom_max_length if request.summary_length_preset == 'custom' 
+                         else {'short': 100, 'medium': 150, 'long': 250}.get(request.summary_length_preset, 150),
+        'summary_min_length': 50,
+        'style': request.style,
+        'chunk_size': request.chunk_size,
+        'chunk_overlap': request.chunk_overlap,
+        'combine_method': request.combine_method,
+        'device': 'cpu'  # Can be made configurable
+    }
+    
+    try:
+        import traceback
+        print(f"DEBUG: Creating orchestrator with config: {config_dict}")
+        # Create orchestrator and generate summary
+        orchestrator = create_orchestrator(config_dict)
+        print(f"DEBUG: Orchestrator created, summarizing text of length {len(content.raw_text)}")
+        result = orchestrator.summarize(content.raw_text)
+        print(f"DEBUG: Summary result received")
+        
+        # Update book processing status
+        book.processing_status = "completed"
+        
+        # Save or update summary
+        existing_summary = db.query(models.Summary).filter(
+            models.Summary.book_id == book.id
+        ).first()
+        
+        if existing_summary:
+            existing_summary.summary_text = result.final_summary
+            existing_summary.model_used = request.model_name
+            # Save chunk data as JSON
+            existing_summary.chunk_data = json.dumps(result.chunk_summaries)
+        else:
+            new_summary = models.Summary(
+                book_id=book.id,
+                summary_text=result.final_summary,
+                summary_length=request.summary_length_preset,
+                summary_format=request.style,
+                model_used=request.model_name,
+                chunk_data=json.dumps(result.chunk_summaries)
+            )
+            db.add(new_summary)
+        
+        db.commit()
+        
+        processing_time = time.time() - start_time
+        
+        # Prepare response
+        chunk_summaries_response = [
+            schemas.ChunkSummaryInfo(
+                chunk_id=cs['chunk_id'],
+                summary=cs['summary'],
+                original_length=cs['original_length'],
+                summary_length=cs['summary_length'],
+                start_position=cs['start_position'],
+                end_position=cs['end_position']
+            )
+            for cs in result.chunk_summaries
+        ]
+        
+        return schemas.SummarizationResponse(
+            book_id=book.id,
+            final_summary=result.final_summary,
+            chunk_summaries=chunk_summaries_response,
+            metadata=result.metadata,
+            statistics=result.statistics,
+            processing_time=processing_time
+        )
+        
+    except Exception as e:
+        import traceback
+        print(f"ERROR in summarization: {str(e)}")
+        print(f"Full traceback: {traceback.format_exc()}")
+        book.processing_status = "failed"
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"Summarization failed: {str(e)}")
+
+
+@app.post("/api/books/resummarize", response_model=schemas.SummarizationResponse)
+async def resummarize_book(
+    request: schemas.SummarizationRequest,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """
+    Re-generate summary from existing chunks (FAST UPDATE).
+    If no chunks exist, falls back to full API call logic or validation error.
+    """
+    import time
+    from .orchestration import create_orchestrator
+    
+    start_time = time.time()
+    
+    # 1. Fetch existing summary for chunks
+    summary_record = db.query(models.Summary).filter(
+        models.Summary.book_id == request.book_id
+    ).order_by(models.Summary.created_at.desc()).first()
+    
+    if not summary_record or not summary_record.chunk_data:
+        # Fallback to full generation if no chunks found
+        raise HTTPException(
+            status_code=400, 
+            detail="No cached chunks found. Please run full summarization first."
+        )
+        
+    try:
+        chunk_summaries = json.loads(summary_record.chunk_data)
+        
+        # 2. Create Orchestrator with new config
+        config_dict = {
+            'style': request.style,
+            'combine_method': request.combine_method,
+        }
+        orchestrator = create_orchestrator(config_dict)
+        
+        # 3. Recombine
+        result = orchestrator.recombine_summaries(chunk_summaries)
+        
+        # 4. Update DB
+        summary_record.summary_text = result.final_summary
+        summary_record.summary_format = request.style
+        db.commit()
+        
+        processing_time = time.time() - start_time
+        
+        # Prepare response
+        chunk_summaries_response = [
+            schemas.ChunkSummaryInfo(
+                chunk_id=cs.get('chunk_id', i),
+                summary=cs.get('summary', ''),
+                original_length=cs.get('original_length', 0),
+                summary_length=cs.get('summary_length', 0),
+                start_position=cs.get('start_position', 0),
+                end_position=cs.get('end_position', 0)
+            )
+            for i, cs in enumerate(result.chunk_summaries)
+        ]
+        
+        return schemas.SummarizationResponse(
+            book_id=request.book_id,
+            final_summary=result.final_summary,
+            chunk_summaries=chunk_summaries_response,
+            metadata=result.metadata,
+            statistics=result.statistics,
+            processing_time=processing_time
+        )
+        
+    except Exception as e:
+        print(f"ERROR in re-summarization: {e}")
+        raise HTTPException(status_code=500, detail=f"Re-summarization failed: {str(e)}")
+
+
+@app.post("/api/books/export")
+async def export_summary(
+    request: schemas.ExportRequest,
+    current_user: models.User = Depends(deps.get_current_user),
+    db: Session = Depends(deps.get_db)
+):
+    """
+    Export book summary to TXT or PDF format
+    """
+    from fastapi.responses import Response
+    from .export_utils import create_export_manager
+    
+    # Get book
+    book = db.query(models.Book).filter(models.Book.id == request.book_id).first()
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    # Check permission
+    if book.uploaded_by != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Not authorized to export this book")
+    
+    # Get summary
+    summary = db.query(models.Summary).filter(models.Summary.book_id == book.id).first()
+    if not summary:
+        raise HTTPException(status_code=404, detail="Summary not available for this book")
+    
+    # Prepare metadata
+    metadata = {
+        'title': book.title,
+        'author': book.author or 'Unknown',
+        'style': summary.summary_format,
+        'statistics': {
+            'original_length': db.query(models.BookContent).filter(
+                models.BookContent.book_id == book.id
+            ).first().word_count if db.query(models.BookContent).filter(
+                models.BookContent.book_id == book.id
+            ).first() else 0,
+            'summary_length': len(summary.summary_text.split())
+        }
+    }
+    
+    # Get chunk summaries if requested
+    chunk_summaries = []
+    if request.include_chunk_summaries:
+        chunks = db.query(models.BookChunk).filter(
+            models.BookChunk.book_id == book.id
+        ).order_by(models.BookChunk.chunk_index).all()
+        
+        chunk_summaries = [
+            {
+                'chunk_id': chunk.chunk_index,
+                'summary': chunk.chunk_summary or '',
+                'original_length': len(chunk.content.split()),
+                'start_position': 0,
+                'end_position': 0
+            }
+            for chunk in chunks
+        ]
+    
+    # Create export manager
+    export_manager = create_export_manager()
+    
+    try:
+        if request.format == "txt":
+            content = export_manager.export_to_txt(
+                summary.summary_text,
+                metadata if request.include_metadata else None,
+                chunk_summaries if request.include_chunk_summaries else None,
+                include_metadata=request.include_metadata,
+                include_chunks=request.include_chunk_summaries
+            )
+            media_type = "text/plain"
+        else:  # PDF
+            content = export_manager.export_to_pdf(
+                summary.summary_text,
+                metadata if request.include_metadata else None,
+                chunk_summaries if request.include_chunk_summaries else None,
+                include_metadata=request.include_metadata,
+                include_chunks=request.include_chunk_summaries
+            )
+            media_type = "application/pdf"
+        
+        filename = export_manager.generate_filename(book.title, request.format)
+        
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f"attachment; filename={filename}"
+            }
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+
+
+@app.get("/api/models/available")
+async def get_available_models():
+    """Get list of available summarization models"""
+    from .config import AppConfig
+    
+    models_info = []
+    for model_name in AppConfig.AVAILABLE_MODELS:
+        info = AppConfig.get_model_info(model_name)
+        models_info.append({
+            "model_name": model_name,
+            **info
+        })
+    
+    return {
+        "models": models_info,
+        "total": len(models_info)
     }
 
 

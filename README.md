@@ -1,390 +1,189 @@
 # 📚 Intelligent Book Summarization Platform
 
-> AI-powered book summarization using NLP for quick insights and key idea extraction
+> **AI-powered book summarization using NLP and advanced Transformers for quick insights and key idea extraction.**
 
 [![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-green.svg)](https://fastapi.tiangolo.com/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.28+-red.svg)](https://streamlit.io/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
-## 📋 Table of Contents
-- [Overview](#overview)
-- [Features](#features)
-- [Project Structure](#project-structure)
-- [Installation](#installation)
-- [Running the Application](#running-the-application)
-- [API Documentation](#api-documentation)
-- [Testing](#testing)
-- [Week 1-2 Deliverables](#week-1-2-deliverables)
-- [Future Enhancements](#future-enhancements)
-
-## 🎯 Overview
-
-This project provides an intelligent book summarization platform that helps students, researchers, and professionals quickly extract key insights from lengthy texts. Built with FastAPI and Streamlit, it offers a robust backend API with a user-friendly web interface.
-
-### Expected Outcomes
-- Working AI application that generates concise, meaningful summaries from book content
-- Improved reading efficiency for users who need fast comprehension of large texts
-- Simple, secure user interface for uploading text, viewing summaries, and managing books
-- Documentation and test reports demonstrating functionality
-
-## ✨ Features
-
-### ✅ Implemented (Weeks 1-2)
-
-#### 1. Text Input and Upload Module
-- ✅ File upload (.txt, .pdf) with text extraction
-- ✅ Paste text functionality
-- ✅ Metadata capture (title, author, chapter)
-- ✅ Comprehensive database schema
-- ✅ Tag system for book categorization
-- ✅ Search and filter for stored books
-
-#### 2. Authentication & Access Control
-- ✅ User registration and login
-- ✅ JWT-based authentication
-- ✅ Role-based access control (Admin/User)
-- ✅ Secure password hashing
-- ✅ Access logging system
-
-#### 3. User Interface
-- ✅ Responsive Streamlit web application
-- ✅ File upload interface
-- ✅ Text paste interface
-- ✅ Book management (view, edit, delete)
-- ✅ Search and filter functionality
-- ✅ Admin dashboard
-
-### 🚧 Coming Soon (Weeks 3-8)
-- Data preprocessing & NLP integration
-- AI-powered summarization (BART, T5, GPT)
-- Chunking strategy for large texts
-- Summary display with export options
-- ROUGE metrics evaluation
-
-## 📁 Project Structure
-
-```
-book summarizer/
-├── app/
-│   ├── main.py           # FastAPI application with all endpoints
-│   ├── database.py       # Database configuration
-│   ├── models.py         # SQLAlchemy models
-│   ├── schemas.py        # Pydantic schemas
-│   ├── auth.py           # Authentication utilities
-│   ├── deps.py           # Dependency injection
-│   ├── utils.py          # Utility functions
-│   └── file_handler.py   # File upload and processing
-│
-├── tests/
-│   └── test_api.py       # Comprehensive API tests
-│
-├── streamlit_app.py      # Streamlit frontend
-├── requirements.txt      # Python dependencies
-├── README.md            # This file
-└── .env                 # Environment variables (create this)
-```
-
-## 🚀 Installation
-
-### Prerequisites
-- Python 3.8 or higher
-- pip (Python package manager)
-
-### Step 1: Clone or Navigate to Project
-```bash
-cd "c:\Users\prapu\OneDrive\Desktop\book summarizer"
-```
-
-### Step 2: Create Virtual Environment (Recommended)
-```bash
-# Create virtual environment
-python -m venv venv
-
-# Activate virtual environment
-# On Windows:
-venv\Scripts\activate
-# On Linux/Mac:
-# source venv/bin/activate
-```
-
-### Step 3: Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### Step 4: Create Environment File
-Create a `.env` file in the project root:
-```env
-# API Configuration
-API_URL=http://localhost:8000
-
-# Database
-DATABASE_URL=sqlite:///./book_summarizer.db
-
-# Authentication
-SECRET_KEY=your-secret-key-here-change-in-production
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-```
-
-## 🏃 Running the Application
-
-### Start the Backend API
-
-```bash
-# Make sure you're in the project directory
-cd "c:\Users\prapu\OneDrive\Desktop\book summarizer"
-
-# Start FastAPI server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-The API will be available at: `http://localhost:8000`
-
-**API Documentation:**
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
-
-### Start the Frontend (New Terminal)
-
-```bash
-# Open a new terminal and activate virtual environment
-# Navigate to project directory
-cd "c:\Users\prapu\OneDrive\Desktop\book summarizer"
-
-# Start Streamlit app
-streamlit run streamlit_app.py
-```
-
-The web interface will automatically open in your browser at: `http://localhost:8501`
-
-## 📖 API Documentation
-
-### Authentication Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/auth/register` | Register new user |
-| POST | `/api/auth/login` | Login and get JWT token |
-| GET | `/api/auth/me` | Get current user info |
-
-### Book Management Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/books/upload` | Upload book file (.txt, .pdf) |
-| POST | `/api/books/` | Create book (paste content) |
-| GET | `/api/books/` | Get all books (with search/filter) |
-| GET | `/api/books/{id}` | Get specific book |
-| PUT | `/api/books/{id}` | Update book |
-| DELETE | `/api/books/{id}` | Delete book |
-
-### Tag Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/tags/` | Get all tags |
-| POST | `/api/tags/` | Create new tag |
-
-### Admin Endpoints (Admin Only)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/admin/users` | Get all users |
-| GET | `/api/admin/logs` | Get access logs |
-
-## 🧪 Testing
-
-### Run All Tests
-```bash
-pytest tests/ -v
-```
-
-### Run Specific Test File
-```bash
-pytest tests/test_api.py -v
-```
-
-### Test Coverage
-```bash
-pytest tests/ --cov=app --cov-report=html
-```
-
-## ✅ Week 1-2 Deliverables
-
-All deliverables for Weeks 1-2 have been completed:
-
-### 1. Database Schema ✅
-- User model with role-based access
-- Book model with metadata
-- BookContent model for storing text
-- BookChunk model for text segmentation
-- Tag system with many-to-many relationships
-- AccessLog for tracking user actions
-- Summary model for storing generated summaries
-
-### 2. File Upload System ✅
-- Support for .txt and .pdf files
-- File validation (size, type, content)
-- Text extraction from PDFs
-- Sanitization and security checks
-- Word count calculation
-
-### 3. CRUD API Endpoints ✅
-- Complete book management (Create, Read, Update, Delete)
-- Search and filter functionality
-- Tag management
-- User-specific data access
-
-### 4. Authentication & Authorization ✅
-- User registration with validation
-- JWT-based authentication
-- Role-based access control (Admin/User)
-- Password hashing with bcrypt
-- Access logging system
-
-### 5. User Interface ✅
-- Login and registration pages
-- File upload interface
-- Text paste interface
-- Book listing with search
-- Book detail view with content display
-- Edit and delete functionality
-- Admin dashboard
-- Responsive design
-
-### 6. Testing ✅
-- Authentication tests
-- CRUD operation tests
-- File upload tests
-- Authorization tests
-- Search and filter tests
-- Admin functionality tests
-
-## 📝 Usage Guide
-
-### For Regular Users
-
-1. **Register an Account**
-   - Open the Streamlit app
-   - Go to Register tab
-   - Fill in your details (role: "user")
-   - Click Register
-
-2. **Upload a Book**
-   - Login with your credentials
-   - Navigate to "📤 Upload File" or "📝 Paste Text"
-   - Provide book details and content
-   - Select summary preferences
-   - Submit
-
-3. **View Your Books**
-   - Navigate to "📚 My Books"
-   - Use search/filter to find specific books
-   - Click "View Details" to see full content
-   - Edit or delete books as needed
-
-### For Administrators
-
-1. **Access Admin Dashboard**
-   - Register with role: "admin"
-   - Login and navigate to "⚙️ Admin"
-   - View all users
-   - Monitor access logs
-
-## 🔧 Configuration
-
-### Environment Variables
-Create a `.env` file with:
-- `API_URL`: Backend API URL
-- `DATABASE_URL`: Database connection string
-- `SECRET_KEY`: JWT secret key
-- `ALGORITHM`: JWT algorithm (HS256)
-- `ACCESS_TOKEN_EXPIRE_MINUTES`: Token expiry time
-
-### Database
-The application uses SQLite by default. For production:
-- Use PostgreSQL or MySQL
-- Update `DATABASE_URL` in `.env`
-- Install appropriate database driver
-
-## 🔐 Security Features
-
-- Password hashing with bcrypt
-- JWT token authentication
-- Role-based access control
-- SQL injection protection (SQLAlchemy ORM)
-- File type validation
-- File size limits
-- Input sanitization
-- CORS middleware
-
-## 🐛 Troubleshooting
-
-### Cannot connect to API
-- Ensure FastAPI server is running on port 8000
-- Check `API_URL` in Streamlit app matches backend URL
-
-### Database errors
-- Delete `book_summarizer.db` to reset database
-- Restart the FastAPI server
-
-### Import errors
-- Ensure virtual environment is activated
-- Run `pip install -r requirements.txt` again
-
-## 📚 Tech Stack
-
-- **Backend**: FastAPI 0.104+, SQLAlchemy 2.0+
-- **Frontend**: Streamlit 1.28+
-- **Database**: SQLite (development), PostgreSQL (production)
-- **Authentication**: JWT with python-jose, bcrypt
-- **File Processing**: PyPDF2 for PDF extraction
-- **Testing**: pytest, httpx
-- **API Documentation**: Swagger UI, ReDoc
-
-## 🔮 Future Enhancements (Weeks 3-8)
-
-### Weeks 3-4: Data Preprocessing & AI Integration
-- Text cleaning and normalization
-- Tokenization and sentence segmentation
-- Chunking strategy for large texts
-- Hugging Face Transformers integration (BART, T5)
-- Summary generation orchestration
-
-### Weeks 5-6: Enhanced UI & Export Features
-- Real-time progress tracking
-- Summary comparison view
-- Export to PDF
-- Copy to clipboard
-- Chunk visualization
-
-### Weeks 7-8: Testing & Deployment
-- ROUGE metric evaluation
-- End-to-end testing
-- Cloud deployment (Heroku, AWS, Azure)
-- Performance optimization
-- User documentation
-
-## 📄 License
-
-MIT License - feel free to use this project for learning and development.
-
-## 👥 Contributors
-
-Developed as part of the Intelligent Book Summarization Platform project.
-
-## 📞 Support
-
-For issues or questions:
-1. Check this README
-2. Review API documentation at `/docs`
-3. Check test files for usage examples
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-009688.svg)](https://fastapi.tiangolo.com/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.28+-FF4B4B.svg)](https://streamlit.io/)
+[![Transformers](https://img.shields.io/badge/🤗_Transformers-4.35+-FFD21E.svg)](https://huggingface.co/transformers/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
 ---
 
-**Status**: ✅ Weeks 1-2 Complete | 🚧 Weeks 3-8 In Progress
+## 📖 Overview
 
-Last Updated: January 4, 2026
+The **Intelligent Book Summarization Platform** is a cutting-edge application designed to help students, researchers, and professionals digest large volumes of text efficiently. By leveraging state-of-the-art Natural Language Processing (NLP) models—including BART, PEGASUS, and T5—this platform transforms lengthy books and documents into concise, meaningful summaries.
 
+The system features a robust **FastAPI backend** for heavy-lifting NLP tasks and a beautiful, responsive **Streamlit frontend** for a seamless user experience.
+
+### 🌟 Key Capabilities
+*   **Intelligent Summarization**: Extracts key insights using advanced Transformer models.
+*   **Smart Chunking**: Automatically handles large texts by preserving sentence boundaries and context.
+*   **Customizable Outputs**: Choose summary length, style (paragraph, bullets, numbered), and more.
+*   **Format Support**: Upload PDF or TXT files, or paste text directly.
+*   **Export Ready**: Download summaries as professional PDFs or formatted text files.
+
+---
+
+## ✨ Features
+
+### 🧩 Core Functionality
+*   **Multi-Model Support**: Switch between BART (default), PEGASUS, T5, and DistilBART to find the best summarization style for your needs.
+*   **Advanced Preprocessing**:
+    *   Automatic language detection and cleaning.
+    *   Smart text chunking with configurable overlap to maintain context.
+    *   Sentence-boundary preservation.
+*   **Orchestration Pipeline**: Seamlessly pipelines preprocessing -> chunking -> summarization -> combination -> post-processing.
+
+### 💻 User Interface
+*   **Modern Dashboard**: Glassmorphism-inspired UI with smooth transitions and responsive layout.
+*   **Interactive Controls**: Real-time adjustment of summary parameters (length, temperature, beam search).
+*   **Visualization**: View compression ratios, text statistics, and processing progress in real-time.
+*   **Library Management**: Upload, organize, search, and filter your book collection.
+
+### 🔐 Security & Management
+*   **Secure Auth**: JWT-based authentication with role-based access control (Admin/User).
+*   **Data Safety**: Encrypted passwords and secure file handling.
+*   **Admin Tools**: dedicated dashboard for user management and access logs.
+
+---
+
+## 🛠️ Project Structure
+
+```bash
+book-summarizer/
+├── app/
+│   ├── main.py           # FastAPI entry point
+│   ├── orchestration.py  # Summarization pipeline logic
+│   ├── summarizer.py     # Model wrapper & factory
+│   ├── chunking.py       # Smart text segmentation
+│   ├── preprocessing.py  # NLP cleaning & stats
+│   ├── file_handler.py   # Secure file upload/processing
+│   ├── auth.py           # JWT authentication
+│   ├── models.py         # Database schema (SQLAlchemy)
+│   └── ...
+├── tests/                # Comprehensive test suite
+├── streamlit_app.py      # Interactive Frontend
+├── requirements.txt      # Dependencies
+└── README.md             # Documentation
+```
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+*   Python 3.8 or higher
+*   Git
+
+### Installation
+
+1.  **Clone the repository**
+    ```bash
+    git clone <repository-url>
+    cd book-summarizer
+    ```
+
+2.  **Create a virtual environment**
+    ```bash
+    python -m venv venv
+    
+    # Windows
+    venv\Scripts\activate
+    
+    # Linux/MacOS
+    source venv/bin/activate
+    ```
+
+3.  **Install dependencies**
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+4.  **Configure Environment**
+    Create a `.env` file in the root directory:
+    ```env
+    API_URL=http://localhost:8000
+    DATABASE_URL=sqlite:///./book_summarizer.db
+    SECRET_KEY=your_secure_secret_key
+    ALGORITHM=HS256
+    ACCESS_TOKEN_EXPIRE_MINUTES=30
+    ```
+
+---
+
+## 🏃 Running the Application
+
+This project uses a split-architecture approach. You will need to run the Backend and Frontend in separate terminals.
+
+### 1. Start the Backend (API)
+The backend handles all logic, database interactions, and AI processing.
+
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+> API Docs available at: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+### 2. Start the Frontend (UI)
+The frontend provides the interactive web interface. Open a new terminal:
+
+```bash
+streamlit run streamlit_app.py
+```
+> The app will open automatically at: [http://localhost:8501](http://localhost:8501)
+
+---
+
+## 🧪 Testing
+
+The project includes a comprehensive test suite using `pytest`.
+
+```bash
+# Run all tests
+pytest tests/ -v
+
+# Run with coverage report
+pytest tests/ --cov=app --cov-report=html
+```
+
+---
+
+## 📚 Technology Stack
+
+| Component | Technology | Description |
+|-----------|------------|-------------|
+| **Backend** | **FastAPI** | High-performance async API |
+| **Frontend** | **Streamlit** | Rapid data app development |
+| **NLP Engine** | **Hugging Face** | Transformers (BART, T5, Pegasus) |
+| **Database** | **SQLAlchemy** | ORM for SQLite/PostgreSQL |
+| **Auth** | **JWT / Bcrypt** | Secure stateless authentication |
+| **Processing** | **PyPDF2 / Torch** | PDF extraction & Tensor computation |
+| **DevOps** | **Pytest / Docker** | Testing & Containerization (planned) |
+
+---
+
+## 🔮 Roadmap
+
+- [x] **Core Platform**: Auth, DB, CRUD operations.
+- [x] **NLP Pipeline**: Preprocessing, Chunking, Summarization.
+- [x] **UI/UX**: Dashboard, Visualization, Export tools.
+- [ ] **Advanced Metrics**: ROUGE score evaluation for summaries.
+- [ ] **Cloud Deployment**: Docker support and cloud configurations (AWS/Azure).
+- [ ] **Social Features**: Share summaries with other users.
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+---
+
+### 📞 Support
+
+If you encounter any issues, please verify:
+1.  Your virtual environment is active.
+2.  Both Backend (port 8000) and Frontend (port 8501) are running.
+3.  Dependencies are installed correctly (`pip install -r requirements.txt`).
+
+For further assistance, please open an issue in the repository.

@@ -16,3 +16,15 @@ pytest==7.4.3
 httpx==0.25.2
 python-dotenv==1.0.0
 
+# AI/ML and NLP packages
+torch>=2.0.0
+transformers>=4.35.0
+sentencepiece>=0.1.99
+langdetect>=1.0.9
+
+# PDF generation
+reportlab>=4.0.0
+
+# Optional GPU support (uncomment if using CUDA)
+# torch>=2.0.0+cu118
+

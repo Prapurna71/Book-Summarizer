@@ -133,6 +133,16 @@ async def process_uploaded_file(file: UploadFile) -> Tuple[str, str, int]:
             status_code=400, 
             detail="Extracted text is too short (minimum 100 characters)"
         )
+
+    # Sanitize text content to remove null bytes and other unsafe chars for DB
+    text_content = text_content.replace('\x00', '')
+    
+    # Extra cleanup: remove extensive whitespace, fix line breaks
+    import re
+    # Collapse multiple newlines to double newline
+    text_content = re.sub(r'\n\s*\n', '\n\n', text_content)
+    # Collapse multiple spaces
+    text_content = re.sub(r'[ \t]+', ' ', text_content)
     
     return text_content, file_type, file_size
 

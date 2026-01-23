@@ -22,6 +22,7 @@ class User(Base):
     age = Column(Integer)
     city = Column(String(100))
     phone = Column(String(20))
+    pincode = Column(String(20))
     occupation = Column(String(100))
     role = Column(String(10), nullable=False, default="user")  # admin or user
     is_active = Column(Boolean, default=True, nullable=False)
@@ -53,6 +54,23 @@ class Book(Base):
     owner = relationship("User", back_populates="books")
     content = relationship("BookContent", back_populates="book", uselist=False, cascade="all, delete-orphan")
     tags = relationship("Tag", secondary=book_tags, back_populates="books")
+    summaries = relationship("Summary", back_populates="book", cascade="all, delete-orphan")
+
+
+class Summary(Base):
+    """Stores generated summaries for books"""
+    __tablename__ = "summaries"
+    id = Column(Integer, primary_key=True, index=True)
+    book_id = Column(Integer, ForeignKey("books.id", ondelete="CASCADE"), nullable=False, index=True)
+    summary_text = Column(Text, nullable=False)
+    summary_length = Column(String(20))  # short, medium, long
+    summary_format = Column(String(20))  # paragraph, bullets, numbered
+    model_used = Column(String(100))  # which AI model was used
+    chunk_data = Column(Text)  # JSON string of chunk summaries
+    created_at = Column(TIMESTAMP, server_default=func.now())
+    
+    # Relationships
+    book = relationship("Book", back_populates="summaries")
 
 
 class BookContent(Base):

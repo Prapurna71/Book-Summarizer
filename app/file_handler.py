@@ -56,6 +56,39 @@ def extract_text_from_txt(file_content: bytes) -> str:
     return text.strip()
 
 
+def fix_spaced_text(text: str) -> str:
+    """
+    Fix PDF text that has spaces between every character.
+    This happens with some PDF generators that use character-by-character layout.
+    """
+    import re
+    # Detect if text has unusual spacing (many single chars followed by spaces)
+    # Pattern: single letter followed by space, repeated
+    single_char_pattern = re.compile(r'(?:[a-zA-Z] ){10,}')  # 10+ single chars with spaces
+    
+    if single_char_pattern.search(text):
+        # Try to fix by removing spaces between single characters
+        # Match patterns like "H e l l o   W o r l d" -> "Hello World"
+        lines = text.split('\n')
+        fixed_lines = []
+        for line in lines:
+            # Check if line has the spaced pattern
+            if re.match(r'^(?:[a-zA-Z0-9] )+[a-zA-Z0-9]?$', line.strip()):
+                # Remove the spaces between individual chars
+                fixed = line.replace(' ', '')
+                fixed_lines.append(fixed)
+            elif re.search(r'(?:[a-zA-Z] ){5,}', line):
+                # Partially spaced line - fix sections
+                def fix_section(m):
+                    return m.group(0).replace(' ', '')
+                fixed = re.sub(r'(?:[a-zA-Z] ){3,}[a-zA-Z]', fix_section, line)
+                fixed_lines.append(fixed)
+            else:
+                fixed_lines.append(line)
+        return '\n'.join(fixed_lines)
+    return text
+
+
 def extract_text_from_pdf(file_content: bytes) -> str:
     """
     Extract text from a PDF file
@@ -73,7 +106,10 @@ def extract_text_from_pdf(file_content: bytes) -> str:
         text_content = []
         for page_num in range(len(pdf_reader.pages)):
             page = pdf_reader.pages[page_num]
-            text_content.append(page.extract_text())
+            page_text = page.extract_text() or ''
+            # Fix character-by-character spaced text
+            page_text = fix_spaced_text(page_text)
+            text_content.append(page_text)
         
         text = '\n\n'.join(text_content)
         

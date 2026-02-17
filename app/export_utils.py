@@ -1,20 +1,22 @@
 """
 Export utilities for summaries
-Supports export to TXT, PDF formats
+Professional PDF and TXT export with enhanced formatting
 """
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 from datetime import datetime
 import io
 from reportlab.lib.pagesizes import letter, A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
-from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT, TA_CENTER
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak, Table, TableStyle, HRFlowable
+from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT, TA_CENTER, TA_RIGHT
+from reportlab.lib.colors import HexColor, black, white, grey
+from reportlab.lib import colors
 
 
 class ExportManager:
     """
-    Handles exporting summaries to different formats
+    Handles exporting summaries to different formats with professional styling
     """
     
     def __init__(self):
@@ -24,43 +26,132 @@ class ExportManager:
     
     def _setup_custom_styles(self):
         """Setup custom paragraph styles for PDF"""
-        # Title style
+        # Title style - Professional blue header
         self.styles.add(ParagraphStyle(
             name='CustomTitle',
             parent=self.styles['Heading1'],
-            fontSize=24,
-            textColor='#1F2937',
+            fontSize=28,
+            textColor=HexColor('#1E40AF'),
             spaceAfter=30,
-            alignment=TA_CENTER
+            spaceBefore=20,
+            alignment=TA_CENTER,
+            fontName='Helvetica-Bold'
         ))
         
-        # Heading style
+        # Subtitle style
+        self.styles.add(ParagraphStyle(
+            name='CustomSubtitle',
+            parent=self.styles['Normal'],
+            fontSize=12,
+            textColor=HexColor('#64748B'),
+            spaceAfter=20,
+            alignment=TA_CENTER,
+            fontName='Helvetica'
+        ))
+        
+        # Section heading style
         self.styles.add(ParagraphStyle(
             name='CustomHeading',
             parent=self.styles['Heading2'],
             fontSize=16,
-            textColor='#4F46E5',
+            textColor=HexColor('#1E293B'),
             spaceAfter=12,
-            spaceBefore=12
+            spaceBefore=20,
+            fontName='Helvetica-Bold',
+            borderColor=HexColor('#E2E8F0'),
+            borderPadding=5
         ))
         
-        # Body text style
+        # Subheading style
+        self.styles.add(ParagraphStyle(
+            name='CustomSubheading',
+            parent=self.styles['Heading3'],
+            fontSize=13,
+            textColor=HexColor('#334155'),
+            spaceAfter=8,
+            spaceBefore=12,
+            fontName='Helvetica-Bold'
+        ))
+        
+        # Body text style - Professional justified text
         self.styles.add(ParagraphStyle(
             name='CustomBody',
             parent=self.styles['BodyText'],
             fontSize=11,
             alignment=TA_JUSTIFY,
             spaceAfter=12,
-            leading=16
+            leading=18,
+            fontName='Helvetica',
+            textColor=HexColor('#374151')
+        ))
+        
+        # Key points style - For bullet points
+        self.styles.add(ParagraphStyle(
+            name='KeyPoint',
+            parent=self.styles['Normal'],
+            fontSize=11,
+            leftIndent=20,
+            spaceAfter=8,
+            leading=16,
+            fontName='Helvetica',
+            textColor=HexColor('#374151'),
+            bulletIndent=10
         ))
         
         # Metadata style
         self.styles.add(ParagraphStyle(
             name='Metadata',
             parent=self.styles['Normal'],
+            fontSize=10,
+            textColor=HexColor('#6B7280'),
+            spaceAfter=6,
+            fontName='Helvetica'
+        ))
+        
+        # Statistics value style
+        self.styles.add(ParagraphStyle(
+            name='StatValue',
+            parent=self.styles['Normal'],
+            fontSize=20,
+            textColor=HexColor('#1E40AF'),
+            alignment=TA_CENTER,
+            fontName='Helvetica-Bold'
+        ))
+        
+        # Statistics label style
+        self.styles.add(ParagraphStyle(
+            name='StatLabel',
+            parent=self.styles['Normal'],
             fontSize=9,
-            textColor='#6B7280',
-            spaceAfter=6
+            textColor=HexColor('#64748B'),
+            alignment=TA_CENTER,
+            fontName='Helvetica'
+        ))
+        
+        # Executive summary style - Highlighted box
+        self.styles.add(ParagraphStyle(
+            name='ExecutiveSummary',
+            parent=self.styles['Normal'],
+            fontSize=12,
+            textColor=HexColor('#1E293B'),
+            spaceAfter=12,
+            spaceBefore=12,
+            leading=20,
+            fontName='Helvetica-Oblique',
+            backColor=HexColor('#F8FAFC'),
+            borderColor=HexColor('#CBD5E1'),
+            borderPadding=15,
+            borderRadius=8
+        ))
+        
+        # Footer style
+        self.styles.add(ParagraphStyle(
+            name='Footer',
+            parent=self.styles['Normal'],
+            fontSize=8,
+            textColor=HexColor('#9CA3AF'),
+            alignment=TA_CENTER,
+            fontName='Helvetica'
         ))
     
     def export_to_txt(
@@ -157,10 +248,11 @@ class ExportManager:
         metadata: Optional[Dict] = None,
         chunk_summaries: Optional[list] = None,
         include_metadata: bool = True,
-        include_chunks: bool = False
+        include_chunks: bool = False,
+        multi_level_data: Optional[Dict] = None
     ) -> bytes:
         """
-        Export summary to PDF format
+        Export summary to professional PDF format
         
         Args:
             summary: Main summary text
@@ -168,6 +260,7 @@ class ExportManager:
             chunk_summaries: Optional list of chunk summaries
             include_metadata: Whether to include metadata
             include_chunks: Whether to include chunk summaries
+            multi_level_data: Optional multi-level summary data
             
         Returns:
             PDF content as bytes
@@ -177,44 +270,113 @@ class ExportManager:
         doc = SimpleDocTemplate(
             buffer,
             pagesize=letter,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=72,
-            bottomMargin=18
+            rightMargin=60,
+            leftMargin=60,
+            topMargin=50,
+            bottomMargin=40
         )
         
         # Container for PDF elements
         story = []
         
-        # Title
-        story.append(Paragraph("Book Summary", self.styles['CustomTitle']))
-        story.append(Spacer(1, 12))
+        # Header with logo placeholder and title
+        story.append(Paragraph("📄 AI Summarizer", self.styles['CustomTitle']))
+        story.append(Paragraph("Intelligent Book Summarization Platform", self.styles['CustomSubtitle']))
         
-        # Metadata section
+        # Horizontal rule
+        story.append(HRFlowable(width="100%", thickness=1, color=HexColor('#E2E8F0'), spaceAfter=20))
+        
+        # Metadata section with professional styling
         if include_metadata and metadata:
-            story.append(Paragraph("Metadata", self.styles['CustomHeading']))
-            
-            metadata_text = []
-            metadata_text.append(f"<b>Generated:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-            
+            # Create metadata table
+            meta_data = []
             if 'title' in metadata:
-                metadata_text.append(f"<b>Title:</b> {metadata['title']}")
+                meta_data.append(['Document Title:', metadata['title']])
             if 'author' in metadata:
-                metadata_text.append(f"<b>Author:</b> {metadata['author']}")
+                meta_data.append(['Author:', metadata['author']])
+            meta_data.append(['Generated:', datetime.now().strftime('%B %d, %Y at %H:%M')])
             if 'language' in metadata:
-                metadata_text.append(f"<b>Language:</b> {metadata['language']}")
-            if 'num_chunks' in metadata:
-                metadata_text.append(f"<b>Number of chunks:</b> {metadata['num_chunks']}")
-            if 'style' in metadata:
-                metadata_text.append(f"<b>Summary style:</b> {metadata['style']}")
+                meta_data.append(['Language:', metadata['language'].upper()])
             
-            for line in metadata_text:
-                story.append(Paragraph(line, self.styles['Metadata']))
+            if meta_data:
+                meta_table = Table(meta_data, colWidths=[100, 350])
+                meta_table.setStyle(TableStyle([
+                    ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                    ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
+                    ('FONTSIZE', (0, 0), (-1, -1), 10),
+                    ('TEXTCOLOR', (0, 0), (0, -1), HexColor('#64748B')),
+                    ('TEXTCOLOR', (1, 0), (1, -1), HexColor('#1E293B')),
+                    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                    ('TOPPADDING', (0, 0), (-1, -1), 4),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                ]))
+                story.append(meta_table)
             
             story.append(Spacer(1, 20))
         
-        # Main summary
-        story.append(Paragraph("Summary", self.styles['CustomHeading']))
+        # Statistics cards
+        if metadata and 'statistics' in metadata:
+            stats = metadata['statistics']
+            story.append(Paragraph("Summary Statistics", self.styles['CustomHeading']))
+            
+            # Create statistics cards as a table
+            stat_data = []
+            stat_labels = []
+            
+            if 'original_length' in stats:
+                stat_data.append(f"{stats['original_length']:,}")
+                stat_labels.append("Original Words")
+            if 'summary_length' in stats:
+                stat_data.append(f"{stats['summary_length']:,}")
+                stat_labels.append("Summary Words")
+            if 'compression_ratio' in stats:
+                stat_data.append(f"{stats['compression_ratio']:.1f}x")
+                stat_labels.append("Compression")
+            if metadata.get('num_chunks'):
+                stat_data.append(str(metadata['num_chunks']))
+                stat_labels.append("Chunks")
+            
+            if stat_data:
+                # Create a styled stats table
+                stats_table = Table(
+                    [stat_data, stat_labels],
+                    colWidths=[100] * len(stat_data)
+                )
+                stats_table.setStyle(TableStyle([
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('FONTSIZE', (0, 0), (-1, 0), 18),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), HexColor('#1E40AF')),
+                    ('FONTNAME', (0, 1), (-1, 1), 'Helvetica'),
+                    ('FONTSIZE', (0, 1), (-1, 1), 9),
+                    ('TEXTCOLOR', (0, 1), (-1, 1), HexColor('#64748B')),
+                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                    ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F8FAFC')),
+                    ('BOX', (0, 0), (-1, -1), 1, HexColor('#E2E8F0')),
+                    ('TOPPADDING', (0, 0), (-1, -1), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+                ]))
+                story.append(stats_table)
+            
+            story.append(Spacer(1, 20))
+        
+        # Executive Summary (if multi-level data available)
+        if multi_level_data and 'executive_summary' in multi_level_data:
+            story.append(Paragraph("Executive Summary", self.styles['CustomHeading']))
+            exec_text = multi_level_data['executive_summary'].replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            story.append(Paragraph(f"<i>{exec_text}</i>", self.styles['ExecutiveSummary']))
+            story.append(Spacer(1, 15))
+        
+        # Key Points (if multi-level data available)
+        if multi_level_data and 'key_points' in multi_level_data and multi_level_data['key_points']:
+            story.append(Paragraph("Key Points", self.styles['CustomHeading']))
+            for point in multi_level_data['key_points']:
+                point_text = point.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                story.append(Paragraph(f"• {point_text}", self.styles['KeyPoint']))
+            story.append(Spacer(1, 15))
+        
+        # Main summary section
+        story.append(Paragraph("Detailed Summary", self.styles['CustomHeading']))
         
         # Split summary into paragraphs
         paragraphs = summary.split('\n')
@@ -222,44 +384,50 @@ class ExportManager:
             if para.strip():
                 # Escape special characters for PDF
                 para = para.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                story.append(Paragraph(para, self.styles['CustomBody']))
+                # Handle bullet points
+                if para.strip().startswith('•') or para.strip().startswith('-'):
+                    story.append(Paragraph(para, self.styles['KeyPoint']))
+                else:
+                    story.append(Paragraph(para, self.styles['CustomBody']))
         
         story.append(Spacer(1, 20))
         
-        # Statistics
-        if include_metadata and metadata and 'statistics' in metadata:
-            stats = metadata['statistics']
-            story.append(Paragraph("Statistics", self.styles['CustomHeading']))
-            
-            stats_text = []
-            if 'original_length' in stats:
-                stats_text.append(f"<b>Original text length:</b> {stats['original_length']} words")
-            if 'summary_length' in stats:
-                stats_text.append(f"<b>Summary length:</b> {stats['summary_length']} words")
-            if 'compression_ratio' in stats:
-                stats_text.append(f"<b>Compression ratio:</b> {stats['compression_ratio']:.2f}x")
-            
-            for line in stats_text:
-                story.append(Paragraph(line, self.styles['Metadata']))
-            
-            story.append(Spacer(1, 20))
+        # Key Themes (if multi-level data available)
+        if multi_level_data and 'key_themes' in multi_level_data and multi_level_data['key_themes']:
+            story.append(Paragraph("Key Themes", self.styles['CustomSubheading']))
+            themes_text = " • ".join(multi_level_data['key_themes'])
+            story.append(Paragraph(themes_text, self.styles['Metadata']))
+            story.append(Spacer(1, 15))
         
         # Chunk summaries
         if include_chunks and chunk_summaries:
             story.append(PageBreak())
-            story.append(Paragraph("Chunk Summaries", self.styles['CustomHeading']))
+            story.append(Paragraph("Source Excerpts & Chunk Summaries", self.styles['CustomHeading']))
+            story.append(Spacer(1, 10))
             
             for i, chunk in enumerate(chunk_summaries, 1):
-                chunk_title = f"Chunk {i}"
-                story.append(Paragraph(chunk_title, self.styles['Heading3']))
+                # Chunk header
+                story.append(Paragraph(f"Section {i}", self.styles['CustomSubheading']))
                 
-                chunk_info = f"Position: {chunk.get('start_position', 0)} - {chunk.get('end_position', 0)} | "
-                chunk_info += f"Original: {chunk.get('original_length', 0)} words"
-                story.append(Paragraph(chunk_info, self.styles['Metadata']))
+                # Chunk metadata
+                position_info = f"Position: {chunk.get('start_position', 0)} - {chunk.get('end_position', 0)}"
+                length_info = f"Original: {chunk.get('original_length', 0)} words → Summary: {chunk.get('summary_length', 0)} words"
+                story.append(Paragraph(f"{position_info} | {length_info}", self.styles['Metadata']))
                 
+                # Chunk summary
                 chunk_summary = chunk.get('summary', '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
                 story.append(Paragraph(chunk_summary, self.styles['CustomBody']))
-                story.append(Spacer(1, 12))
+                
+                # Separator
+                story.append(HRFlowable(width="50%", thickness=0.5, color=HexColor('#E2E8F0'), spaceAfter=10, spaceBefore=10))
+        
+        # Footer
+        story.append(Spacer(1, 30))
+        story.append(HRFlowable(width="100%", thickness=1, color=HexColor('#E2E8F0'), spaceAfter=10))
+        story.append(Paragraph(
+            f"Generated by AI Summarizer • {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            self.styles['Footer']
+        ))
         
         # Build PDF
         doc.build(story)

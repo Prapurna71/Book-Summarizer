@@ -28,6 +28,50 @@ app.add_middleware(
 )
 
 
+# ============ GLOBAL MODEL CACHE ============
+# Cache the summarizer model globally to avoid reloading on every request
+_cached_summarizer = None
+_cached_summarizer_config = None
+
+
+def get_cached_summarizer(model_type: str = "huggingface", model_name: str = "sshleifer/distilbart-cnn-12-6", device: str = "cpu"):
+    """Get or create a cached summarizer instance."""
+    global _cached_summarizer, _cached_summarizer_config
+    
+    config_key = (model_type, model_name, device)
+    
+    # Return cached if config matches
+    if _cached_summarizer is not None and _cached_summarizer_config == config_key:
+        return _cached_summarizer
+    
+    # Create new summarizer
+    from .summarizer import SummarizerFactory, SummarizationConfig
+    
+    config = SummarizationConfig()
+    config.model_name = model_name
+    config.max_length = 130
+    config.min_length = 40
+    config.num_beams = 1  # Greedy for speed
+    
+    _cached_summarizer = SummarizerFactory.create_summarizer(model_type, config=config, device=device)
+    _cached_summarizer_config = config_key
+    
+    return _cached_summarizer
+
+
+@app.on_event("startup")
+async def preload_model():
+    """Preload the default summarization model on startup."""
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.info("Preloading summarization model...")
+    try:
+        get_cached_summarizer()
+        logger.info("Model preloaded successfully")
+    except Exception as e:
+        logger.warning(f"Could not preload model: {e}")
+
+
 # Helper function to log access
 def log_access(
     db: Session, 
@@ -627,8 +671,20 @@ def get_all_users(
             "role": user.role,
             "is_active": user.is_active,
             "created_at": user.created_at.isoformat() if user.created_at else None,
+            "city": user.city,
+            "phone": user.phone,
+            "pincode": user.pincode,
+            "occupation": user.occupation,
+            "age": user.age,
             "books": [
-                {"id": book.id, "title": book.title, "file_name": book.file_name}
+                {
+                    "id": book.id, 
+                    "title": book.title, 
+                    "file_name": book.file_name,
+                    "word_count": book.content.word_count if book.content and book.content.word_count else 0,
+                    "has_summary": bool(book.summaries),
+                    "processing_status": book.processing_status
+                }
                 for book in user.books
             ]
         }
@@ -819,8 +875,15 @@ async def generate_advanced_summary(
     try:
         import traceback
         print(f"DEBUG: Creating orchestrator with config: {config_dict}")
+        
+        # Use cached summarizer for the default model to avoid reloading
+        cached_summarizer = None
+        if model_type.lower() == 'huggingface' and model_name == 'sshleifer/distilbart-cnn-12-6':
+            cached_summarizer = get_cached_summarizer(model_type, model_name, 'cpu')
+            print("DEBUG: Using cached summarizer")
+        
         # Create orchestrator and generate summary
-        orchestrator = create_orchestrator(config_dict)
+        orchestrator = create_orchestrator(config_dict, summarizer=cached_summarizer)
         print(f"DEBUG: Orchestrator created, summarizing text of length {len(content.raw_text)}")
         result = orchestrator.summarize(content.raw_text)
         print(f"DEBUG: Summary result received")

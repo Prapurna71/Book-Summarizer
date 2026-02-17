@@ -28,22 +28,26 @@ class OrchestrationConfig:
     min_sentence_length: int = 10
     max_sentence_length: int = 1000
     
-    # Chunking settings
-    chunk_size: int = 1000
-    chunk_overlap: int = 100
+    # Chunking settings - optimized for speed
+    chunk_size: int = 600   # Smaller chunks for faster processing
+    chunk_overlap: int = 100  # Less overlap for speed
     chunk_unit: str = "words"
     preserve_sentences: bool = True
     
-    # Summarization settings
+    # Summarization settings - DistilBART for speed + meaningful quality
     model_type: str = "huggingface"
-    model_name: str = "facebook/bart-large-cnn"
-    summary_length: int = 150
-    summary_min_length: int = 50
+    model_name: str = "sshleifer/distilbart-cnn-12-6"
+    summary_length: int = 130  # Optimized for speed
+    summary_min_length: int = 40  # Reduced minimum
     device: str = "cpu"
     
     # Output settings
     style: SummaryStyle = SummaryStyle.PARAGRAPH
-    combine_method: str = "concatenate"  # "concatenate" or "summarize_again"
+    combine_method: str = "concatenate"  # Faster - skip re-summarization step
+    
+    # Fast mode - skip chunking, use extractive + single abstractive pass
+    skip_chunking: bool = False  # Enable for faster processing
+    extractive_sentence_count: int = 15  # Top sentences for extractive step
     
     # Progress callback
     progress_callback: Optional[Callable[[str, float], None]] = None
@@ -63,12 +67,13 @@ class SummaryOrchestrator:
     Orchestrates the complete summarization pipeline
     """
     
-    def __init__(self, config: OrchestrationConfig):
+    def __init__(self, config: OrchestrationConfig, summarizer: Optional['BaseSummarizer'] = None):
         """
         Initialize the orchestrator
         
         Args:
             config: OrchestrationConfig object
+            summarizer: Optional pre-existing summarizer instance (for caching)
         """
         self.config = config
         
@@ -85,17 +90,21 @@ class SummaryOrchestrator:
             preserve_sentences=config.preserve_sentences
         )
         
-        # Initialize summarizer
-        sum_config = SummarizationConfig(
-            model_name=config.model_name,
-            max_length=config.summary_length,
-            min_length=config.summary_min_length
-        )
-        self.summarizer = SummarizerFactory.create_summarizer(
-            model_type=config.model_type,
-            config=sum_config,
-            device=config.device
-        )
+        # Use provided summarizer or create new one
+        if summarizer is not None:
+            self.summarizer = summarizer
+        else:
+            # Initialize summarizer
+            sum_config = SummarizationConfig(
+                model_name=config.model_name,
+                max_length=config.summary_length,
+                min_length=config.summary_min_length
+            )
+            self.summarizer = SummarizerFactory.create_summarizer(
+                model_type=config.model_type,
+                config=sum_config,
+                device=config.device
+            )
     
     def summarize(self, text: str) -> SummaryResult:
         """
@@ -107,6 +116,10 @@ class SummaryOrchestrator:
         Returns:
             SummaryResult object with summary and metadata
         """
+        # Use fast direct mode if skip_chunking is enabled
+        if self.config.skip_chunking:
+            return self._summarize_direct(text)
+        
         try:
             # Step 1: Preprocessing
             self._update_progress("Preprocessing text...", 0.1)
@@ -161,6 +174,116 @@ class SummaryOrchestrator:
             
         except Exception as e:
             logger.error(f"Error in summarization pipeline: {e}")
+            raise
+    
+    def _summarize_direct(self, text: str) -> SummaryResult:
+        """
+        Fast direct summarization without chunking.
+        Uses extractive selection + single abstractive pass.
+        
+        Args:
+            text: Input text to summarize
+            
+        Returns:
+            SummaryResult object
+        """
+        import re
+        from collections import Counter
+        
+        try:
+            # Step 1: Preprocess
+            self._update_progress("Preprocessing...", 0.1)
+            preprocessed = self.preprocessor.preprocess(text, include_stats=True)
+            clean_text = preprocessed['normalized_text']
+            sentences = preprocessed['sentences']
+            
+            if not sentences:
+                return SummaryResult(
+                    final_summary="No content to summarize.",
+                    metadata={'mode': 'direct', 'error': 'no_sentences'}
+                )
+            
+            # Step 2: Fast extractive selection (TF-based scoring)
+            self._update_progress("Extracting key sentences...", 0.3)
+            
+            # Tokenize and score
+            stopwords = {'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
+                        'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would',
+                        'to', 'of', 'in', 'for', 'on', 'with', 'at', 'by', 'from',
+                        'as', 'and', 'but', 'or', 'this', 'that', 'it', 'its'}
+            
+            # Calculate word frequencies
+            words = re.findall(r'\b[a-zA-Z]+\b', clean_text.lower())
+            word_freq = Counter(w for w in words if w not in stopwords and len(w) > 2)
+            
+            # Score sentences
+            scored_sentences = []
+            for i, sent in enumerate(sentences):
+                sent_words = re.findall(r'\b[a-zA-Z]+\b', sent.lower())
+                if len(sent_words) < 5:  # Skip very short sentences
+                    continue
+                
+                # TF score + position bonus (early sentences often important)
+                score = sum(word_freq.get(w, 0) for w in sent_words if w not in stopwords)
+                score = score / (len(sent_words) ** 0.5)  # Normalize by length
+                position_bonus = 1.0 + (0.5 if i < 3 else 0.2 if i < 10 else 0)  # Boost early sentences
+                score *= position_bonus
+                
+                scored_sentences.append((i, score, sent))
+            
+            # Get top sentences
+            top_n = min(self.config.extractive_sentence_count, len(scored_sentences))
+            top_sentences = sorted(scored_sentences, key=lambda x: x[1], reverse=True)[:top_n]
+            # Restore original order for coherence
+            top_sentences = sorted(top_sentences, key=lambda x: x[0])
+            
+            extract_text = ' '.join(sent for _, _, sent in top_sentences)
+            
+            # Step 3: Single abstractive pass on the extract
+            self._update_progress("Generating summary...", 0.5)
+            
+            # If extract is short enough, run abstractive directly
+            if len(extract_text.split()) < 800:
+                try:
+                    final_summary = self.summarizer.summarize(
+                        extract_text,
+                        max_length=self.config.summary_length,
+                        min_length=self.config.summary_min_length
+                    )
+                except Exception as e:
+                    logger.warning(f"Abstractive pass failed, using extractive: {e}")
+                    final_summary = extract_text
+            else:
+                # Extract is still long, just use extractive result
+                final_summary = extract_text
+            
+            # Step 4: Post-process and format
+            self._update_progress("Finalizing...", 0.9)
+            final_summary = self._post_process_summary(final_summary)
+            formatted_summary = self._format_summary(final_summary)
+            
+            self._update_progress("Complete!", 1.0)
+            
+            return SummaryResult(
+                final_summary=formatted_summary,
+                chunk_summaries=[],  # No chunks in direct mode
+                metadata={
+                    'language': preprocessed.get('language', 'en'),
+                    'mode': 'direct',
+                    'extractive_sentences': top_n,
+                    'style': self.config.style.value
+                },
+                statistics={
+                    'original_length': preprocessed['statistics']['total_words'],
+                    'extract_length': len(extract_text.split()),
+                    'summary_length': len(formatted_summary.split()),
+                    'compression_ratio': preprocessed['statistics']['total_words'] / max(1, len(formatted_summary.split())),
+                    **preprocessed['statistics']
+                }
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in direct summarization: {e}")
             raise
     
     def recombine_summaries(self, chunk_summaries: List[Dict]) -> SummaryResult:
@@ -286,7 +409,7 @@ class SummaryOrchestrator:
     
     def _post_process_summary(self, summary: str) -> str:
         """
-        Post-process summary for readability
+        Post-process summary for readability and quality
         
         Args:
             summary: Raw summary text
@@ -294,14 +417,45 @@ class SummaryOrchestrator:
         Returns:
             Post-processed summary
         """
+        import re
+        
+        # Remove any remaining citation artifacts
+        summary = re.sub(r'\[\d+(?:[-,]\d+)*\]', '', summary)
+        summary = re.sub(r'\(\d+(?:[-,]\d+)*\)', '', summary)
+        
+        # Remove bullet point artifacts
+        summary = summary.replace(' • ', '. ')
+        summary = re.sub(r'^[•●○■□▪]\s*', '', summary, flags=re.MULTILINE)
+        
+        # Remove isolated letters/numbers that might be list markers
+        summary = re.sub(r'^\s*[a-z]\)\s*', '', summary, flags=re.MULTILINE)
+        summary = re.sub(r'^\s*\d+\)\s*', '', summary, flags=re.MULTILINE)
+        
+        # Remove URLs
+        summary = re.sub(r'https?://[^\s]+', '', summary)
+        
+        # Fix fragmented sentences (sentences starting with lowercase after period)
+        summary = re.sub(r'\.\s+([a-z])', lambda m: '. ' + m.group(1).upper(), summary)
+        
+        # Remove incomplete parenthetical statements
+        summary = re.sub(r'\([^)]*$', '', summary)  # Unclosed at end
+        summary = re.sub(r'^[^(]*\)', '', summary)  # Unopened at start
+        
         # Remove extra whitespace
         summary = ' '.join(summary.split())
         
         # Ensure proper sentence spacing
-        import re
         summary = re.sub(r'\.([A-Z])', r'. \1', summary)
         summary = re.sub(r'\?([A-Z])', r'? \1', summary)
         summary = re.sub(r'!([A-Z])', r'! \1', summary)
+        
+        # Remove orphaned punctuation
+        summary = re.sub(r'\s+[.,:;]', '', summary)
+        summary = re.sub(r'^[.,:;]\s*', '', summary)
+        
+        # Remove duplicate punctuation
+        summary = re.sub(r'\.{2,}', '.', summary)
+        summary = re.sub(r',{2,}', ',', summary)
         
         # Capitalize first letter
         if summary:
@@ -309,9 +463,17 @@ class SummaryOrchestrator:
         
         # Ensure ends with punctuation
         if summary and summary[-1] not in '.!?':
-            summary += '.'
+            # Try to find the last complete sentence
+            last_period = max(summary.rfind('.'), summary.rfind('!'), summary.rfind('?'))
+            if last_period > len(summary) * 0.7:
+                summary = summary[:last_period + 1]
+            else:
+                summary += '.'
         
-        return summary
+        # Final cleanup - remove any remaining weird characters
+        summary = re.sub(r'[^\w\s.,;:!?\'\"-]', '', summary)
+        
+        return summary.strip()
     
     def _format_summary(self, summary: str) -> str:
         """
@@ -363,12 +525,13 @@ class SummaryOrchestrator:
                 logger.warning(f"Error in progress callback: {e}")
 
 
-def create_orchestrator(config_dict: Optional[Dict] = None) -> SummaryOrchestrator:
+def create_orchestrator(config_dict: Optional[Dict] = None, summarizer = None) -> SummaryOrchestrator:
     """
     Factory function to create SummaryOrchestrator
     
     Args:
         config_dict: Optional configuration dictionary
+        summarizer: Optional pre-existing summarizer instance (for caching)
         
     Returns:
         SummaryOrchestrator instance
@@ -389,13 +552,15 @@ def create_orchestrator(config_dict: Optional[Dict] = None) -> SummaryOrchestrat
         chunk_unit=config_dict.get('chunk_unit', 'words'),
         preserve_sentences=config_dict.get('preserve_sentences', True),
         model_type=config_dict.get('model_type', 'huggingface'),
-        model_name=config_dict.get('model_name', 'facebook/bart-large-cnn'),
+        model_name=config_dict.get('model_name', 'sshleifer/distilbart-cnn-12-6'),
         summary_length=config_dict.get('summary_length', 150),
         summary_min_length=config_dict.get('summary_min_length', 50),
         device=config_dict.get('device', 'cpu'),
         style=style,
         combine_method=config_dict.get('combine_method', 'concatenate'),
+        skip_chunking=config_dict.get('skip_chunking', True),  # Default to fast mode
+        extractive_sentence_count=config_dict.get('extractive_sentence_count', 15),
         progress_callback=config_dict.get('progress_callback')
     )
     
-    return SummaryOrchestrator(config)
+    return SummaryOrchestrator(config, summarizer=summarizer)

@@ -212,12 +212,12 @@ class AccessLog(AccessLogCreate):
 class SummarizationRequest(BaseModel):
     """Request for book summarization with advanced options"""
     book_id: int
-    model_type: str = Field(default="huggingface", pattern="^(huggingface|simple)$")
+    model_type: str = Field(default="simple", pattern="^(huggingface|simple)$")
     model_name: str = Field(default="facebook/bart-large-cnn")
     summary_length_preset: str = Field(default="medium", pattern="^(short|medium|long|custom)$")
     custom_max_length: Optional[int] = Field(None, ge=50, le=500)
     style: str = Field(default="paragraph", pattern="^(paragraph|bullets|numbered)$")
-    chunk_size: int = Field(default=1000, ge=100, le=5000)
+    chunk_size: int = Field(default=600, ge=100, le=5000)
     chunk_overlap: int = Field(default=100, ge=0, le=500)
     combine_method: str = Field(default="concatenate", pattern="^(concatenate|summarize_again)$")
 
